@@ -4,6 +4,7 @@ import { selectBudgetTotal, useAppStore } from '../../store/useAppStore'
 import type { ViewMode } from '../../types'
 import { autoDetectWalls } from '../../utils/autoDetect'
 import { formatIls } from '../../utils/format'
+import { exportProjectFile, importProjectFile } from '../../utils/projectFile'
 import { flushSave, startNewProject } from '../../utils/projectSave'
 import { OptionsMenu } from './OptionsMenu'
 import { LoadProjectModal } from './ProjectModals'
@@ -25,6 +26,7 @@ export function TopBar() {
   const total = useAppStore(selectBudgetTotal)
   const toast = useAppStore((s) => s.toast)
   const fileRef = useRef<HTMLInputElement>(null)
+  const importRef = useRef<HTMLInputElement>(null)
   const [showLoad, setShowLoad] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -43,6 +45,27 @@ export function TopBar() {
 
   // the current plan is saved automatically first, so starting a new one never loses work
   const newProject = () => void startNewProject().catch((e) => toast(e instanceof Error ? e.message : 'שגיאה', 'error'))
+
+  const exportFile = async () => {
+    try {
+      await exportProjectFile()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'שגיאה בייצוא', 'error')
+    }
+  }
+
+  const onImport = async (file: File | undefined) => {
+    if (!file) return
+    // the current plan is auto-saved first (see importProjectFile), so importing never loses work
+    try {
+      const p = await importProjectFile(file)
+      toast(`הפרויקט "${p.name}" יובא ונשמר`, 'success')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'שגיאה בייבוא', 'error')
+    } finally {
+      if (importRef.current) importRef.current.value = ''
+    }
+  }
 
   const onFile = async (file: File | undefined) => {
     if (!file) return
@@ -98,6 +121,20 @@ export function TopBar() {
         <button className="btn" onClick={() => setShowLoad(true)} data-testid="load-project">
           📂 פתח
         </button>
+        <button className="btn" onClick={exportFile} title="הורדת הפרויקט כקובץ (כולל התוכנית) לשיתוף או גיבוי" data-testid="export-project">
+          ⬇ ייצוא
+        </button>
+        <button className="btn" onClick={() => importRef.current?.click()} title="טעינת פרויקט מקובץ ‎.json" data-testid="import-project">
+          ⬆ ייבוא
+        </button>
+        <input
+          ref={importRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => onImport(e.target.files?.[0])}
+          data-testid="import-input"
+        />
         <button className="btn" onClick={() => fileRef.current?.click()} disabled={uploading} data-testid="upload-floorplan">
           🗺 {uploading ? 'מעבד…' : 'העלאת תוכנית'}
         </button>
