@@ -25,6 +25,7 @@ from .common import (
     parse_product_dims,
     strip_html,
 )
+from . import shw
 from .http import PoliteClient
 
 log = logging.getLogger("roomcraft.crawler")
@@ -448,7 +449,50 @@ class ShopifyStore(Store):
         return cand.get("data")
 
 
-_BABY_ONLY_DENY = re.compile(r"בגדי|הנקה|צעצוע|משחק|טיולון|עגלות|מושבי בטיחות|הנקה|האכלה|חיתול|רחצה")
+# --------------------------------------------------------------------------- Shomrat HaZorea (Magento)
+
+class ShwStore(Store):
+    """shw.co.il: live products from the category listing pages, one row per physically different variant
+    (see :mod:`.shw`). ``fetch`` returns a LIST of raw rows, each with its own ``url``."""
+
+    key = "shw"
+    store_name = shw.STORE_NAME
+    host = shw.HOST
+
+    async def discover(self, http: PoliteClient) -> list[dict]:
+        self.discovery_complete = True
+        found: dict[str, dict] = {}
+        for path, cat in shw.CATEGORY_PAGES.items():
+            page = 1
+            while page <= 6:
+                url = f"{shw.BASE}/{path}" + (f"?p={page}" if page > 1 else "")
+                html = await _get_text(http, url)
+                if html is None:
+                    self.discovery_complete = False
+                    break
+                tiles = shw.listing_products(html)
+                for purl, name in tiles:
+                    c = found.get(purl)
+                    if c is None:
+                        found[purl] = {"url": purl, "category": cat, "title": name, "path": path}
+                    elif cat and (c["category"] is None or path.count("/") > c["path"].count("/")):
+                        c["category"], c["path"] = cat, path  # the most specific listing wins
+                total = shw.listing_total(html)
+                if not tiles or len(tiles) >= total or page * 180 >= total:
+                    break
+                page += 1
+        log.info("shw: %d live products in %d listing pages", len(found), len(shw.CATEGORY_PAGES))
+        return interleave_by_category(list(found.values()))
+
+    async def fetch(self, http: PoliteClient, cand: dict) -> Optional[list[dict]]:
+        r = await http.get(cand["url"])
+        if r is None:
+            return None
+        rows = shw.extract_products(r.text, cand["url"], cand.get("category"), cand.get("title", ""))
+        return rows or None
+
+
+_BABY_ONLY_DENY =re.compile(r"בגדי|הנקה|צעצוע|משחק|טיולון|עגלות|מושבי בטיחות|הנקה|האכלה|חיתול|רחצה")
 
 STORES: dict[str, Store] = {
     s.key: s
@@ -460,5 +504,6 @@ STORES: dict[str, Store] = {
         ShopifyStore("aminach", "אמינח", "www.aminach.co.il"),
         ShopifyStore("homestyle", "הום סטייל", "www.homestyle.co.il"),
         ShopifyStore("foxhome", "פוקס הום", "www.foxhome.co.il"),
+        ShwStore(),
     ]
 }

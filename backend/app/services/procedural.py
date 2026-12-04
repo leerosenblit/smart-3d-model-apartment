@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import numpy as np
@@ -177,13 +177,16 @@ def frustum(r0: float, r1: float, h: float, center: tuple[float, float, float], 
     ang = np.linspace(0, 2 * np.pi, sections, endpoint=False)
     bottom = np.stack([r0 * np.cos(ang), np.zeros_like(ang), r0 * np.sin(ang)], -1)
     top = np.stack([r1 * np.cos(ang), np.full_like(ang, h), r1 * np.sin(ang)], -1)
-    verts = np.vstack([bottom, top, [[0, 0, 0]], [[0, h, 0]]])
-    cb, ct = 2 * sections, 2 * sections + 1
+    # the caps get their own copy of the rim so their normals stay flat (shared rim vertices would blend the
+    # side and cap normals into a blotchy, dome-like shading on table tops and rounded cabinet corners)
+    n = sections
+    verts = np.vstack([bottom, top, bottom, top, [[0, 0, 0]], [[0, h, 0]]])
+    cb, ct = 4 * n, 4 * n + 1
     faces = []
-    for j in range(sections):
-        k = (j + 1) % sections
-        faces += [[j, k, sections + k], [j, sections + k, sections + j]]
-        faces += [[cb, k, j], [ct, sections + j, sections + k]]
+    for j in range(n):
+        k = (j + 1) % n
+        faces += [[j, k, n + k], [j, n + k, n + j]]
+        faces += [[cb, 2 * n + k, 2 * n + j], [ct, 3 * n + j, 3 * n + k]]
     m = trimesh.Trimesh(vertices=verts, faces=np.array(faces), process=False)
     m.apply_translation((center[0], center[1] - h / 2, center[2]))  # centre-based like the other helpers
     return _paint(_outward(m), color)
@@ -250,6 +253,8 @@ class Ctx:
     pal: Palette
     title: str
     rng: random.Random
+    details: str = ""  # store-page spec text (only some stores' modellers read it)
+    spec: dict = field(default_factory=dict)  # vision / curated model spec (see model_spec.py)
 
     @property
     def main(self) -> Color:
@@ -803,17 +808,29 @@ def build_model(
     palette: Optional[Palette] = None,
     title: str = "",
     seed: int = 0,
+    store: str = "",
+    details: str = "",
+    spec: Optional[dict] = None,
 ) -> trimesh.Scene:
-    """Build a procedural model. ``seed`` (product id) makes style choices stable per product, different across products."""
+    """Build a procedural model. ``seed`` (product id) makes style choices stable per product, different across products.
+
+    Stores with a dedicated modeller (``procedural_shw`` for Shomrat HaZorea) are built from their title first."""
     w, d, h = max(w_cm, 5) / 100.0, max(d_cm, 5) / 100.0, max(h_cm, 1) / 100.0
     pal = palette or DEFAULT_PALETTES.get(category, DEFAULT_PALETTES["other"])
-    ctx = Ctx(w, d, h, pal, title or "", random.Random(seed * 7919 + len(title)))
+    ctx = Ctx(w, d, h, pal, title or "", random.Random(seed * 7919 + len(title)), details or "", dict(spec or {}))
     from .procedural_owned import special_builder  # lazy: that module imports the primitives above
 
-    builder = special_builder(title or "", category)
-    if builder is None:
-        builder = build_seating_set if re.search(SEATING_SET, title or "", re.IGNORECASE) and category in ("sofa", "armchair", "other") else _BUILDERS.get(category, build_other)
-    parts = builder(ctx)
+    parts = None
+    if store:
+        from .procedural_shw import STORE_NAME as SHW_STORE, build_shw
+
+        if store == SHW_STORE:
+            parts = build_shw(category, ctx)
+    if parts is None:
+        builder = special_builder(title or "", category)
+        if builder is None:
+            builder = build_seating_set if re.search(SEATING_SET, title or "", re.IGNORECASE) and category in ("sofa", "armchair", "other") else _BUILDERS.get(category, build_other)
+        parts = builder(ctx)
     scene = trimesh.Scene()
     for i, m in enumerate(parts):
         _ = m.vertex_normals  # computed so smooth shading is exported

@@ -55,8 +55,46 @@ function Num({
   )
 }
 
+/** Several items picked with Ctrl/Cmd+click: act on all of them at once. */
+function GroupPanel({ ids }: { ids: string[] }) {
+  const items = useAppStore((s) => s.placedItems)
+  const st = useAppStore.getState
+  const group = items.filter((i) => ids.includes(i.id))
+  const total = group.reduce((a, i) => a + (i.fixture ? 0 : i.priceIls), 0)
+  const first = ids[ids.length - 1]
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex justify-center px-2">
+      <div
+        className="pointer-events-auto max-w-full space-y-2 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-xl backdrop-blur"
+        data-testid="group-panel"
+      >
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <span className="text-sm font-bold text-slate-800">{group.length} פריטים נבחרו</span>
+          <span className="text-xs font-semibold text-brand-700">{formatIls(total)}</span>
+          <span className="text-xs text-slate-500">Ctrl+קליק להוספה / הסרה · גררו פריט אחד כדי להזיז את כולם</span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button className="btn" onClick={() => st().rotateItem90(first)} data-testid="group-rotate">
+            ⟳ סובב 90° יחד
+          </button>
+          <button className="btn" onClick={() => st().duplicateItem(first)} data-testid="group-duplicate">
+            ⧉ שכפל
+          </button>
+          <button className="btn btn-danger" onClick={() => st().deleteSelected()} data-testid="group-delete">
+            🗑 מחק {group.length}
+          </button>
+          <button className="btn" onClick={() => st().setSelected(null)}>
+            בטל בחירה
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function SelectionPanel() {
   const selected = useAppStore((s) => s.selected)
+  const groupIds = useAppStore((s) => s.selectedItemIds)
   const walls = useAppStore((s) => s.walls)
   const openings = useAppStore((s) => s.openings)
   const items = useAppStore((s) => s.placedItems)
@@ -78,6 +116,7 @@ export function SelectionPanel() {
     return floor.rooms[roomAt(floor.layout, p.x, p.y)]
   })()
 
+  if (groupIds.length > 1) return <GroupPanel ids={groupIds} />
   if (!item && !wall && !opening && !resolvedRoom) return null
 
   return (

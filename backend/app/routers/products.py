@@ -18,7 +18,7 @@ from ..schemas import (
     ProductRead,
     ProductUpdate,
 )
-from ..services import scraper, thumbs
+from ..services import scraper, search as catalog_search, thumbs
 
 router = APIRouter(prefix="/api/products", tags=["products"])
 
@@ -38,6 +38,7 @@ def list_products(
     search: Optional[str] = None,
     category: Optional[str] = None,
     store_name: Optional[str] = None,
+    color: Optional[str] = None,
     product_url: Optional[str] = None,
     max_width_cm: Optional[float] = Query(None, gt=0),
     max_depth_cm: Optional[float] = Query(None, gt=0),
@@ -48,9 +49,16 @@ def list_products(
     session: Session = Depends(get_session),
 ):
     stmt = select(Product)
-    if search and search.strip():
-        like = f"%{search.strip()}%"
-        stmt = stmt.where(or_(Product.title.ilike(like), Product.store_name.ilike(like)))
+    q = (search or "").strip()
+    if q:
+        clause = catalog_search.search_clause(q)
+        if clause is not None:
+            stmt = stmt.where(clause)
+    if color:
+        clause = catalog_search.color_clause(color)
+        if clause is None:
+            raise HTTPException(422, f"color must be one of {sorted(catalog_search.COLOR_WORDS)}")
+        stmt = stmt.where(clause)
     if category:
         stmt = stmt.where(Product.category == category)
     if store_name:
@@ -65,13 +73,21 @@ def list_products(
         stmt = stmt.where(Product.price_ils <= max_price_ils)
     if sort_by not in SORTS:
         raise HTTPException(422, f"sort_by must be one of {sorted(SORTS)}")
-    stmt = stmt.order_by(SORTS[sort_by](), Product.id).offset(offset).limit(limit)
+    order = [SORTS[sort_by](), Product.id]
+    if q and sort_by == "featured":  # best text matches first
+        order.insert(0, catalog_search.relevance_order(q))
+    stmt = stmt.order_by(*order).offset(offset).limit(limit)
     return session.exec(stmt).all()
 
 
 @router.get("/categories", response_model=list[str])
 def list_categories():
     return CATEGORIES
+
+
+@router.get("/colors", response_model=list[str])
+def list_colors():
+    return list(catalog_search.COLOR_WORDS)
 
 
 @router.get("/stores", response_model=list[str])

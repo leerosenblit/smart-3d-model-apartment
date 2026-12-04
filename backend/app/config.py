@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     anthropic_model: str = "claude-haiku-5-5"
     openai_model: str = "gpt-4o-mini"
+    # reading product photos into model specs (services/vision_spec.py): auto = only with ANTHROPIC_API_KEY
+    vision_specs: str = "auto"  # auto | on | off
+    vision_model: str = "claude-opus-5-5"
 
     database_url: str = f"sqlite:///{(BACKEND_DIR / 'roomcraft.db').as_posix()}"
     storage_dir: str = str(BACKEND_DIR / "storage")

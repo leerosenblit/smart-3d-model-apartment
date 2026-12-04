@@ -14,7 +14,7 @@ import type {
   Wall,
 } from '../types'
 import { uid } from '../utils/format'
-import { wallLength } from '../utils/geometry'
+import { wallDir, wallLength } from '../utils/geometry'
 
 export const DEFAULT_CEILING_CM = 270
 export const DEFAULT_WALL_THICKNESS_CM = 15
@@ -37,6 +37,10 @@ export interface CatalogFilters {
   maxWidthCm: string
   maxPriceIls: string
   sortBy: string
+  /** exact store name ('' = all stores) */
+  store: string
+  /** colour key from COLOR_SWATCHES ('' = any colour) */
+  color: string
 }
 
 const emptyScene = (): SceneState => ({
@@ -82,6 +86,8 @@ export interface AppState {
 
   // ui
   selected: Selection
+  /** Ctrl/Cmd+click group of placed items (2+ ids, `selected` is the last one clicked); empty otherwise */
+  selectedItemIds: string[]
   tool: Tool
   viewMode: ViewMode
   openingKind: OpeningKind
@@ -120,6 +126,8 @@ export interface AppState {
   setTool: (t: Tool) => void
   setViewMode: (v: ViewMode) => void
   setSelected: (s: Selection) => void
+  /** Click on a placed item: `additive` (Ctrl/Cmd) toggles it in the group; a plain click keeps the group when the item is in it */
+  selectItem: (id: string, additive: boolean) => void
   setOpeningKind: (k: OpeningKind) => void
   setNewWallThickness: (v: number) => void
   setOrthoSnap: (v: boolean) => void
@@ -144,6 +152,8 @@ export interface AppState {
   addWalls: (walls: Omit<Wall, 'id'>[]) => string[]
   updateWall: (id: string, patch: Partial<Omit<Wall, 'id'>>, key?: string) => void
   removeWall: (id: string) => void
+  /** Move wall ends (e.g. a corner shared by several walls) in one step; openings keep their place in the room. */
+  moveWallEnds: (moves: { id: string; end: 1 | 2; x: number; y: number }[], key?: string) => void
   /** Add auto-detected walls (+ their openings) as ONE undo step. `replace` clears existing walls/openings first. */
   applyDetectedWalls: (walls: DetectedWall[], replace: boolean) => void
   addOpening: (o: Omit<Opening, 'id'>) => string
@@ -197,7 +207,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   ...emptyScene(),
 
-  selected: null,
+  selected: null, selectedItemIds: [],
   tool: 'select',
   viewMode: 'split',
   openingKind: 'door',
@@ -210,7 +220,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   products: [],
   productsLoading: false,
-  catalogFilters: { search: '', category: '', maxWidthCm: '', maxPriceIls: '', sortBy: 'featured' },
+  catalogFilters: { search: '', category: '', maxWidthCm: '', maxPriceIls: '', sortBy: 'featured', store: '', color: '' },
   modelStates: {},
 
   past: [],
@@ -230,9 +240,20 @@ export const useAppStore = create<AppState>((set, get) => ({
   setPixelsPerCm: (v) => set({ pixelsPerCm: v, scaleEstimated: false }),
   setEstimatedScale: (v) => set({ pixelsPerCm: v, scaleEstimated: true }),
 
-  setTool: (t) => set({ tool: t, ...(t !== 'select' ? { selected: null } : {}) }),
+  setTool: (t) => set({ tool: t, ...(t !== 'select' ? { selected: null, selectedItemIds: [] } : {}) }),
   setViewMode: (v) => set({ viewMode: v }),
-  setSelected: (s) => set({ selected: s }),
+  setSelected: (s) => set({ selected: s, selectedItemIds: [] }),
+  selectItem: (id, additive) =>
+    set((s) => {
+      const cur = s.selectedItemIds.length ? s.selectedItemIds : s.selected?.type === 'item' ? [s.selected.id] : []
+      if (!additive) {
+        if (cur.length > 1 && cur.includes(id)) return { selected: { type: 'item', id } } // keep the group to drag it
+        return { selected: { type: 'item', id }, selectedItemIds: [] }
+      }
+      const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]
+      const primary = next.includes(id) ? id : next[next.length - 1]
+      return { selected: primary ? { type: 'item', id: primary } : null, selectedItemIds: next.length > 1 ? next : [] }
+    }),
   setOpeningKind: (k) => set({ openingKind: k }),
   setNewWallThickness: (v) => set({ newWallThicknessCm: v }),
   setOrthoSnap: (v) => set({ orthoSnap: v }),
@@ -243,7 +264,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   addPlacedItems: (items, replace = false) => {
     get().pushHistory()
     // "replace" swaps out what the app placed itself (and the fixtures) but never the user's own hand-picked items
-    set((s) => ({ placedItems: replace ? [...s.placedItems.filter((i) => !i.auto && !i.fixture), ...items] : [...s.placedItems, ...items], selected: null }))
+    set((s) => ({ placedItems: replace ? [...s.placedItems.filter((i) => !i.auto && !i.fixture), ...items] : [...s.placedItems, ...items], selected: null, selectedItemIds: [] }))
   },
   upsertRoomStyle: (index, style, key) => {
     get().pushHistory(key ?? 'roomstyle')
@@ -283,7 +304,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       past: s.past.slice(0, -1),
       future: [sceneOf(s), ...s.future].slice(0, HISTORY_LIMIT),
       lastHistoryKey: null,
-      selected: null,
+      selected: null, selectedItemIds: [],
     })
   },
   redo: () => {
@@ -295,7 +316,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       past: [...s.past, sceneOf(s)].slice(-HISTORY_LIMIT),
       future: s.future.slice(1),
       lastHistoryKey: null,
-      selected: null,
+      selected: null, selectedItemIds: [],
     })
   },
 
@@ -325,6 +346,37 @@ export const useAppStore = create<AppState>((set, get) => ({
       }),
     }))
   },
+  moveWallEnds: (moves, key) => {
+    if (!moves.length) return
+    get().pushHistory(key)
+    set((s) => {
+      const walls = s.walls.map((w) => {
+        let n = w
+        for (const m of moves) {
+          if (m.id !== w.id) continue
+          n = m.end === 1 ? { ...n, x1: m.x, y1: m.y } : { ...n, x2: m.x, y2: m.y }
+        }
+        return n
+      })
+      const byId = new Map(walls.map((w) => [w.id, w]))
+      const before = new Map(s.walls.map((w) => [w.id, w]))
+      const openings = s.openings.map((o) => {
+        const nw = byId.get(o.wallId)
+        const ow = before.get(o.wallId)
+        if (!nw || !ow || nw === ow) return o
+        // keep the opening where it was in the room, measured along the moved wall
+        const od = wallDir(ow)
+        const cx = ow.x1 + od.x * o.offsetCm
+        const cy = ow.y1 + od.y * o.offsetCm
+        const nd = wallDir(nw)
+        const len = wallLength(nw)
+        const off = (cx - nw.x1) * nd.x + (cy - nw.y1) * nd.y
+        const half = Math.min(o.widthCm / 2, len / 2)
+        return { ...o, offsetCm: Math.max(half, Math.min(len - half, off)) }
+      })
+      return { walls, openings }
+    })
+  },
   removeWall: (id) => {
     get().pushHistory()
     set((s) => ({
@@ -349,7 +401,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       // furniture the app placed itself belongs to the OLD walls/room names (a bathtub in what is now the kitchen):
       // drop it; the user's own items stay
       placedItems: replace ? s.placedItems.filter((i) => !i.auto && !i.fixture) : s.placedItems,
-      selected: null,
+      selected: null, selectedItemIds: [],
     }))
   },
   addOpening: (o) => {
@@ -393,7 +445,19 @@ export const useAppStore = create<AppState>((set, get) => ({
     return id
   },
   moveItemLive: (id, xCm, zCm) =>
-    set((s) => ({ placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, xCm, zCm } : i)) })),
+    set((s) => {
+      // dragging one item of a Ctrl-selected group moves the whole group by the same amount
+      const src = s.placedItems.find((i) => i.id === id)
+      const group = src && s.selectedItemIds.includes(id) ? new Set(s.selectedItemIds) : null
+      const dx = src ? xCm - src.xCm : 0
+      const dz = src ? zCm - src.zCm : 0
+      const r1 = (v: number) => Math.round(v * 10) / 10
+      return {
+        placedItems: s.placedItems.map((i) =>
+          i.id === id ? { ...i, xCm, zCm } : group?.has(i.id) ? { ...i, xCm: r1(i.xCm + dx), zCm: r1(i.zCm + dz) } : i,
+        ),
+      }
+    }),
   setItemRotationLive: (id, deg) =>
     set((s) => ({
       placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, rotationDeg: ((deg % 360) + 360) % 360 } : i)),
@@ -421,28 +485,57 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   rotateItem90: (id) => {
     get().pushHistory()
-    set((s) => ({
-      placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, rotationDeg: (i.rotationDeg + 90) % 360 } : i)),
-    }))
+    set((s) => {
+      const group = s.selectedItemIds.includes(id) ? new Set(s.selectedItemIds) : new Set([id])
+      const members = s.placedItems.filter((i) => group.has(i.id))
+      // a group turns as one piece around its centre (90° clockwise on the plan)
+      const cx = members.reduce((a, i) => a + i.xCm, 0) / (members.length || 1)
+      const cz = members.reduce((a, i) => a + i.zCm, 0) / (members.length || 1)
+      const r1 = (v: number) => Math.round(v * 10) / 10
+      return {
+        placedItems: s.placedItems.map((i) =>
+          group.has(i.id)
+            ? { ...i, xCm: r1(cx - (i.zCm - cz)), zCm: r1(cz + (i.xCm - cx)), rotationDeg: (i.rotationDeg + 90) % 360 }
+            : i,
+        ),
+      }
+    })
   },
   duplicateItem: (id) => {
-    const src = get().placedItems.find((i) => i.id === id)
-    if (!src) return null
-    get().pushHistory()
-    const nid = uid('item')
-    const copy: PlacedItem = { ...src, id: nid, xCm: src.xCm + 30, zCm: src.zCm + 30 }
-    set((s) => ({ placedItems: [...s.placedItems, copy], selected: { type: 'item', id: nid } }))
+    const st = get()
+    const ids = st.selectedItemIds.includes(id) ? st.selectedItemIds : [id]
+    const srcs = st.placedItems.filter((i) => ids.includes(i.id))
+    if (!srcs.length) return null
+    st.pushHistory()
+    const copies: PlacedItem[] = srcs.map((src) => ({ ...src, id: uid('item'), xCm: src.xCm + 30, zCm: src.zCm + 30, purchased: undefined }))
+    const nid = copies[srcs.findIndex((i) => i.id === id)]?.id ?? copies[0].id
+    set((s) => ({
+      placedItems: [...s.placedItems, ...copies],
+      selected: { type: 'item', id: nid },
+      selectedItemIds: copies.length > 1 ? copies.map((c) => c.id) : [],
+    }))
     return nid
   },
   removeItem: (id) => {
     get().pushHistory()
-    set((s) => ({
-      placedItems: s.placedItems.filter((i) => i.id !== id),
-      selected: s.selected?.id === id ? null : s.selected,
-    }))
+    set((s) => {
+      const left = s.selectedItemIds.filter((x) => x !== id)
+      return {
+        placedItems: s.placedItems.filter((i) => i.id !== id),
+        selected: s.selected?.id === id ? null : s.selected,
+        selectedItemIds: left.length > 1 ? left : [],
+      }
+    })
   },
   deleteSelected: () => {
     const sel = get().selected
+    const group = get().selectedItemIds
+    if (group.length) {
+      get().pushHistory()
+      const ids = new Set(group)
+      set((s) => ({ placedItems: s.placedItems.filter((i) => !ids.has(i.id)), selected: null, selectedItemIds: [] }))
+      return
+    }
     if (!sel) return
     if (sel.type === 'item') get().removeItem(sel.id)
     else if (sel.type === 'wall') get().removeWall(sel.id)
@@ -450,7 +543,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   loadScene: (scene) =>
-    set({ ...scene, selected: null, past: [], future: [], lastHistoryKey: null }),
+    set({ ...scene, selected: null, selectedItemIds: [], past: [], future: [], lastHistoryKey: null }),
   resetProject: () =>
     set({
       projectId: null,
@@ -460,7 +553,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       pixelsPerCm: null,
       scaleEstimated: false,
       ...emptyScene(),
-      selected: null,
+      selected: null, selectedItemIds: [],
       tool: 'select',
       past: [],
       future: [],
@@ -480,7 +573,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       openings: p.scene.openings ?? [],
       placedItems: p.scene.placedItems ?? [],
       roomStyles: p.scene.roomStyles ?? [],
-      selected: null,
+      selected: null, selectedItemIds: [],
       tool: 'select',
       past: [],
       future: [],

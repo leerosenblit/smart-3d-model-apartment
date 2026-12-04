@@ -96,6 +96,7 @@ export interface ProductFilters {
   search?: string
   category?: string
   store_name?: string
+  color?: string
   product_url?: string
   max_width_cm?: number
   max_depth_cm?: number

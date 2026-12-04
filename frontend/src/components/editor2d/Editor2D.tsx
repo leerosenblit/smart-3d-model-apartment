@@ -6,7 +6,9 @@ import { formatCm } from '../../utils/format'
 import {
   clamp,
   computeClearances,
+  continuedWallThickness,
   dist,
+  endsAt,
   itemCorners,
   nearestWall,
   orthoSnap,
@@ -14,6 +16,8 @@ import {
   sceneBounds,
   snapItemToWalls,
   snapToEndpoints,
+  snapWallPoint,
+  type WallSnap,
   wallAngle,
   wallCorners,
   wallDir,
@@ -41,10 +45,33 @@ type DragState =
   | { kind: 'item'; id: string; offX: number; offY: number }
   | { kind: 'rotate'; id: string }
   | { kind: 'pan'; startX: number; startY: number; view: View; moved: boolean }
+  | { kind: 'wallEnd'; id: string; end: 1 | 2; linked: { id: string; end: 1 | 2 }[]; fixed: Point }
   | null
 
 const isTyping = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')
+
+/** Cursor marker showing what a wall point snapped to: a corner (square), a wall's centre line (diamond), a lined-up point (cross). */
+function SnapMarker({ p, kind, r }: { p: Point; kind: WallSnap['kind']; r: number }) {
+  const common = { fill: 'none', strokeWidth: 2, vectorEffect: 'non-scaling-stroke' as const, pointerEvents: 'none' as const }
+  if (kind === 'endpoint') return <rect x={p.x - r} y={p.y - r} width={r * 2} height={r * 2} stroke="#16a34a" {...common} />
+  if (kind === 'wall')
+    return (
+      <polygon
+        points={`${p.x},${p.y - r * 1.3} ${p.x + r * 1.3},${p.y} ${p.x},${p.y + r * 1.3} ${p.x - r * 1.3},${p.y}`}
+        stroke="#16a34a"
+        {...common}
+      />
+    )
+  if (kind === 'align')
+    return (
+      <g pointerEvents="none">
+        <circle cx={p.x} cy={p.y} r={r * 0.8} stroke="#f97316" {...common} />
+        <path d={`M ${p.x - r} ${p.y} H ${p.x + r} M ${p.x} ${p.y - r} V ${p.y + r}`} stroke="#f97316" {...common} />
+      </g>
+    )
+  return <circle cx={p.x} cy={p.y} r={r * 0.85} stroke={BRAND} {...common} />
+}
 
 /** Simple top-down symbol for a furniture footprint, drawn in the item's local frame (back = top, front = bottom). */
 function ItemGlyph({ category, fixture, w, d }: { category: PlacedItem['category']; fixture?: PlacedItem['fixture']; w: number; d: number }) {
@@ -147,6 +174,7 @@ export function Editor2D() {
   const openings = useAppStore((s) => s.openings)
   const placedItems = useAppStore((s) => s.placedItems)
   const selected = useAppStore((s) => s.selected)
+  const groupIds = useAppStore((s) => s.selectedItemIds)
   const tool = useAppStore((s) => s.tool)
   const modelStates = useAppStore((s) => s.modelStates)
   const floorplanUrl = useAppStore((s) => s.floorplanUrl)
@@ -165,6 +193,10 @@ export function Editor2D() {
 
   const [chain, setChain] = useState<{ start: Point; last: Point; count: number } | null>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
+  // how the wall cursor snapped (corner / onto a wall / lined up), for the on-canvas markers
+  const [wallSnap, setWallSnap] = useState<WallSnap | null>(null)
+  // a length typed on the keyboard while drawing (Enter builds the wall at exactly that length)
+  const [typedLen, setTypedLen] = useState('')
   const [ruler, setRuler] = useState<Point[]>([])
   const [calPts, setCalPts] = useState<Point[]>([])
   const [calValue, setCalValue] = useState('')
@@ -257,10 +289,29 @@ export function Editor2D() {
   }, [])
 
   // ---- keyboard: space = pan, Esc/Enter finish
-  const finishChain = useCallback(() => setChain(null), [])
+  const finishChain = useCallback(() => {
+    setChain(null)
+    setTypedLen('')
+  }, [])
+  const typedRef = useRef({ typed: '', chain: false, commit: () => {} })
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return
+      const tr = typedRef.current
+      if (useAppStore.getState().tool === 'wall' && tr.chain && !e.ctrlKey && !e.metaKey) {
+        // typed wall length: digits, Backspace, Enter; consumed here so Backspace does not delete the selection
+        let used = true
+        if (/^[0-9.]$/.test(e.key)) setTypedLen((t) => (t + e.key).slice(0, 7))
+        else if (e.key === 'Backspace' && tr.typed) setTypedLen((t) => t.slice(0, -1))
+        else if (e.key === 'Enter' && tr.typed) tr.commit()
+        else if (e.key === 'Escape' && tr.typed) setTypedLen('')
+        else used = false
+        if (used) {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+      }
       if (e.code === 'Space') {
         setSpaceDown(true)
         e.preventDefault()
@@ -275,10 +326,10 @@ export function Editor2D() {
     const up = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpaceDown(false)
     }
-    window.addEventListener('keydown', down)
+    window.addEventListener('keydown', down, true) // capture: runs before the app-wide shortcuts
     window.addEventListener('keyup', up)
     return () => {
-      window.removeEventListener('keydown', down)
+      window.removeEventListener('keydown', down, true)
       window.removeEventListener('keyup', up)
     }
   }, [finishChain])
@@ -311,6 +362,49 @@ export function Editor2D() {
     },
     [walls, ortho, gridSnap],
   )
+  const snapWall = useCallback(
+    (raw: Point, from: Point | undefined, free: boolean, exclude?: Set<string>): WallSnap =>
+      free
+        ? { point: raw, kind: 'free', guides: [] }
+        : snapWallPoint(raw, walls, { from, ortho, grid: gridSnap ? GRID_STEP : 0, thr: 12 / viewRef.current.k, exclude }),
+    [walls, ortho, gridSnap],
+  )
+
+  /** Add the next wall of the chain, ending at p (the first click only sets the start). */
+  const commitWallTo = (p: Point) => {
+    const st = useAppStore.getState()
+    setTypedLen('')
+    if (!chain) {
+      setChain({ start: p, last: p, count: 0 })
+      return
+    }
+    if (dist(p, chain.last) < 1) return
+    // continuing an existing wall in a straight line takes its thickness, so there is no step between them
+    const t = continuedWallThickness(chain.last, p, st.walls, thickness)
+    st.addWalls([{ x1: chain.last.x, y1: chain.last.y, x2: p.x, y2: p.y, thicknessCm: t }])
+    if (chain.count >= 1 && dist(p, chain.start) < 1) setChain(null) // closed loop
+    else setChain({ ...chain, last: p, count: chain.count + 1 })
+  }
+  /** End point of the typed length, in the direction the cursor points (straight when 90° snap is on). */
+  const typedEnd = (): Point | null => {
+    const len = Number(typedLen)
+    if (!chain || !cursor || !typedLen || !Number.isFinite(len) || len < 1) return null
+    let dx = cursor.x - chain.last.x
+    let dy = cursor.y - chain.last.y
+    if (Math.hypot(dx, dy) < 1) [dx, dy] = [1, 0]
+    if (ortho) [dx, dy] = Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx) || 1, 0] : [0, Math.sign(dy) || 1]
+    const l = Math.hypot(dx, dy)
+    const r = (v: number) => Math.round(v * 10) / 10
+    return { x: r(chain.last.x + (dx / l) * len), y: r(chain.last.y + (dy / l) * len) }
+  }
+  typedRef.current = {
+    typed: typedLen,
+    chain: !!chain,
+    commit: () => {
+      const p = typedEnd()
+      if (p) commitWallTo(p)
+    },
+  }
 
   // ---- pointer handling
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -336,15 +430,7 @@ export function Editor2D() {
         startPan() // click without moving → deselect (see pointerup)
         break
       case 'wall': {
-        const p = snapPlan(raw, { from: chain?.last, endpoints: true })
-        const st = useAppStore.getState()
-        if (!chain) {
-          setChain({ start: p, last: p, count: 0 })
-        } else if (dist(p, chain.last) >= 1) {
-          st.addWalls([{ x1: chain.last.x, y1: chain.last.y, x2: p.x, y2: p.y, thicknessCm: thickness }])
-          if (chain.count >= 1 && dist(p, chain.start) < 1) setChain(null) // closed loop
-          else setChain({ ...chain, last: p, count: chain.count + 1 })
-        }
+        commitWallTo(typedEnd() ?? snapWall(raw, chain?.last, e.altKey).point)
         break
       }
       case 'opening': {
@@ -416,6 +502,17 @@ export function Editor2D() {
       st.moveItemLive(d.id, Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10)
       return
     }
+    if (d?.kind === 'wallEnd') {
+      const ids = new Set([d.id, ...d.linked.map((l) => l.id)])
+      const sn = snapWall(raw, d.fixed, e.altKey, ids)
+      setWallSnap(sn)
+      const p = { x: Math.round(sn.point.x * 10) / 10, y: Math.round(sn.point.y * 10) / 10 }
+      st.moveWallEnds(
+        [{ id: d.id, end: d.end }, ...d.linked].map((m) => ({ ...m, ...p })),
+        `wallEnd:${d.id}:${d.end}`,
+      )
+      return
+    }
     if (d?.kind === 'rotate') {
       const it = st.placedItems.find((i) => i.id === d.id)
       if (!it) return
@@ -425,7 +522,11 @@ export function Editor2D() {
       return
     }
     // hover feedback
-    if (tool === 'wall') setCursor(snapPlan(raw, { from: chain?.last, endpoints: true }))
+    if (tool === 'wall') {
+      const sn = snapWall(raw, chain?.last, e.altKey)
+      setWallSnap(sn)
+      setCursor(sn.point)
+    }
     else if (tool === 'ruler') setCursor(raw)
     else if (tool === 'opening') {
       const hit = nearestWall(raw, walls, 30 / viewRef.current.k)
@@ -450,6 +551,7 @@ export function Editor2D() {
     } catch {
       /* not captured */
     }
+    if (d?.kind === 'wallEnd') setWallSnap(null)
     if (d?.kind === 'pan' && !d.moved && tool === 'select') {
       // click on empty canvas: pick the room under the cursor (if any), else deselect
       const p = toPlan(e.clientX, e.clientY)
@@ -459,12 +561,31 @@ export function Editor2D() {
     if (tool === 'calibrate' && calPts.length === 2 && !calValue) setCalValue('')
   }
 
+  const startWallEndDrag = (e: React.PointerEvent, id: string, end: 1 | 2) => {
+    if (tool !== 'select' || e.button !== 0 || spaceDown) return
+    e.stopPropagation()
+    const st = useAppStore.getState()
+    const w = st.walls.find((x) => x.id === id)
+    if (!w) return
+    const at = end === 1 ? { x: w.x1, y: w.y1 } : { x: w.x2, y: w.y2 }
+    const fixed = end === 1 ? { x: w.x2, y: w.y2 } : { x: w.x1, y: w.y1 }
+    // walls joined at this corner move with it
+    const linked = endsAt(at, st.walls).filter((l) => l.id !== id)
+    st.pushHistory()
+    drag.current = { kind: 'wallEnd', id, end, linked, fixed }
+    svgRef.current!.setPointerCapture(e.pointerId)
+  }
+
   const startItemDrag = (e: React.PointerEvent, it: PlacedItem) => {
     if (tool !== 'select' || e.button !== 0 || spaceDown) return
     e.stopPropagation()
     const raw = toPlan(e.clientX, e.clientY)
     const st = useAppStore.getState()
-    st.setSelected({ type: 'item', id: it.id })
+    if (e.ctrlKey || e.metaKey) {
+      st.selectItem(it.id, true) // Ctrl/Cmd+click adds to / removes from the selection
+      return
+    }
+    st.selectItem(it.id, false) // keeps a group this item belongs to, so the drag moves all of it
     st.pushHistory() // one undo entry per drag
     drag.current = { kind: 'item', id: it.id, offX: raw.x - it.xCm, offY: raw.y - it.zCm }
     svgRef.current!.setPointerCapture(e.pointerId)
@@ -518,7 +639,7 @@ export function Editor2D() {
     () => (floor && selRoomId >= 0 ? roomHighlightUrl(floor.layout, selRoomId) : null),
     [floor, selRoomId],
   )
-  const selItem = sel?.type === 'item' ? placedItems.find((i) => i.id === sel.id) : undefined
+  const selItem = sel?.type === 'item' && !groupIds.length ? placedItems.find((i) => i.id === sel.id) : undefined
   const clearances = useMemo(
     () => (selItem ? computeClearances(selItem, { walls, placedItems }) : []),
     [selItem, walls, placedItems],
@@ -767,7 +888,7 @@ export function Editor2D() {
 
             {/* placed items */}
             {placedItems.map((it) => {
-              const isSel = sel?.type === 'item' && sel.id === it.id
+              const isSel = (sel?.type === 'item' && sel.id === it.id) || groupIds.includes(it.id)
               const color = CATEGORY_COLORS[it.category] ?? '#90a4ae'
               const ms = modelStates[it.productId]
               const generating = ms?.status === 'generating'
@@ -807,7 +928,7 @@ export function Editor2D() {
                     </text>
                   </g>
                   )}
-                  {isSel && (
+                  {isSel && !groupIds.length && (
                     <>
                       <line x1={0} y1={-hd} x2={0} y2={-hd - px(26)} stroke={BRAND} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
                       <circle
@@ -850,13 +971,16 @@ export function Editor2D() {
             ))}
 
             {/* wall preview */}
-            {tool === 'wall' && chain && cursor && (
+            {tool === 'wall' && chain && cursor && (() => {
+              const end = typedEnd() ?? cursor
+              const t = continuedWallThickness(chain.last, end, walls, thickness)
+              return (
               <g pointerEvents="none">
-                <line x1={chain.last.x} y1={chain.last.y} x2={cursor.x} y2={cursor.y} stroke={BRAND} strokeWidth={thickness} strokeOpacity={0.35} strokeLinecap="butt" />
-                <line x1={chain.last.x} y1={chain.last.y} x2={cursor.x} y2={cursor.y} stroke={BRAND} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                <line x1={chain.last.x} y1={chain.last.y} x2={end.x} y2={end.y} stroke={BRAND} strokeWidth={t} strokeOpacity={0.35} strokeLinecap="butt" />
+                <line x1={chain.last.x} y1={chain.last.y} x2={end.x} y2={end.y} stroke={BRAND} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
                 <text
-                  x={(chain.last.x + cursor.x) / 2}
-                  y={(chain.last.y + cursor.y) / 2 - px(10)}
+                  x={(chain.last.x + end.x) / 2}
+                  y={(chain.last.y + end.y) / 2 - px(10)}
                   fontSize={px(12)}
                   textAnchor="middle"
                   fill={BRAND}
@@ -865,13 +989,41 @@ export function Editor2D() {
                   strokeWidth={px(3)}
                   paintOrder="stroke"
                 >
-                  {formatCm(dist(chain.last, cursor), 0)} ס"מ
+                  {typedLen ? `${typedLen}▏` : formatCm(dist(chain.last, end), 0)} ס"מ
                 </text>
               </g>
+              )
+            })()}
+            {(tool === 'wall' || drag.current?.kind === 'wallEnd') && wallSnap && (
+              <g pointerEvents="none">
+                {wallSnap.guides.map((g, i) => (
+                  <line key={i} x1={g.a.x} y1={g.a.y} x2={g.b.x} y2={g.b.y} stroke="#f97316" strokeWidth={1} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
+                ))}
+              </g>
             )}
-            {tool === 'wall' && cursor && (
-              <circle cx={cursor.x} cy={cursor.y} r={px(5)} fill="none" stroke={BRAND} strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" />
-            )}
+            {tool === 'wall' && cursor && <SnapMarker p={cursor} kind={wallSnap?.kind ?? 'free'} r={px(6)} />}
+
+            {/* end handles of the selected wall: drag to stretch / straighten it; joined walls follow */}
+            {interactive && sel?.type === 'wall' && (() => {
+              const w = walls.find((x) => x.id === sel.id)
+              if (!w) return null
+              return ([1, 2] as const).map((end) => (
+                <circle
+                  key={end}
+                  cx={end === 1 ? w.x1 : w.x2}
+                  cy={end === 1 ? w.y1 : w.y2}
+                  r={px(7)}
+                  fill="#fff"
+                  stroke={BRAND}
+                  strokeWidth={2.5}
+                  vectorEffect="non-scaling-stroke"
+                  style={{ cursor: 'grab' }}
+                  data-testid={`wall-end-${end}`}
+                  onPointerDown={(e) => startWallEndDrag(e, w.id, end)}
+                />
+              ))
+            })()}
+            {drag.current?.kind === 'wallEnd' && wallSnap && <SnapMarker p={wallSnap.point} kind={wallSnap.kind} r={px(6)} />}
 
             {/* ruler */}
             {tool === 'ruler' && (ruler.length > 0) && (() => {
@@ -916,10 +1068,18 @@ export function Editor2D() {
 
         {/* hints */}
         <div className="pointer-events-none absolute start-2 top-2 rounded bg-white/85 px-2 py-1 text-[11px] text-slate-600 shadow-sm">
-          {tool === 'wall' && (chain ? 'לחצו להמשך · Enter/דאבל-קליק/קליק ימני לסיום' : 'לחצו להתחלת קיר')}
+          {tool === 'wall' &&
+            (chain
+              ? typedLen
+                ? `אורך ${typedLen} ס"מ · Enter לבנייה · Esc לביטול`
+                : 'לחצו להמשך · הקלידו אורך + Enter לקיר מדויק · קליק ימני/Enter לסיום · Alt: ללא הצמדה'
+              : 'לחצו להתחלת קיר · נצמד לפינות ולמרכז של קירות קיימים')}
           {tool === 'opening' && `לחצו על קיר להוספת ${openingKind === 'door' ? 'דלת' : 'חלון'}`}
           {tool === 'ruler' && 'לחצו על שתי נקודות למדידה'}
           {tool === 'calibrate' && (calPts.length < 2 ? `סמנו נקודה ${calPts.length + 1} מתוך 2 על התוכנית` : 'הזינו את האורך הידוע')}
+          {tool === 'select' && groupIds.length > 1 && `${groupIds.length} פריטים נבחרו · גררו להזזה יחד · R סיבוב · Delete מחיקה · `}
+          {tool === 'select' && !groupIds.length && 'Ctrl+קליק: בחירה מרובה · '}
+          {tool === 'select' && sel?.type === 'wall' && 'גררו את קצות הקיר למתיחה/יישור · קירות מחוברים זזים יחד · '}
           {tool === 'select' && 'גלגלת: זום · רווח/גלגלת-לחוצה: הזזה · Alt: ללא הצמדה'}
           {!floorplanUrl && walls.length === 0 && ' · העלו תוכנית קומה או התחילו לצייר קירות'}
         </div>

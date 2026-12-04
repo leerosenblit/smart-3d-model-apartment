@@ -92,17 +92,35 @@ async def get_candidates(store: Store, http: PoliteClient, *, use_cache: bool) -
 
 # --------------------------------------------------------------------------- crawl
 
+def placed_product_urls(session: Session) -> set[str]:
+    """URLs of products placed in any saved project. A crawl never rewrites those rows: their title,
+    dimensions and price may have been hand-tuned, and the saved layouts were planned around them."""
+    from sqlmodel import select
+
+    from ...models import Project
+
+    urls: set[str] = set()
+    for scene_json in session.exec(select(Project.scene_json)).all():
+        try:
+            items = json.loads(scene_json or "{}").get("placedItems") or []
+        except (TypeError, ValueError):
+            continue
+        urls.update(str(it.get("productUrl")) for it in items if isinstance(it, dict) and it.get("productUrl"))
+    return urls
+
+
 class Report:
     def __init__(self) -> None:
         self.created = 0
         self.updated = 0
+        self.kept = 0  # rows left untouched because they are placed in a saved project
         self.skipped: Counter = Counter()
         self.failed: Counter = Counter()
         self.by_category: Counter = Counter()
 
     def line(self) -> str:
         return (
-            f"created={self.created} updated={self.updated} "
+            f"created={self.created} updated={self.updated} kept={self.kept} "
             f"skipped={sum(self.skipped.values())} failed={sum(self.failed.values())}"
         )
 
@@ -146,7 +164,8 @@ async def crawl_store(
     processed = 0
     t0 = time.monotonic()
     blocked = asyncio.Event()
-    pending: list[tuple[str, dict]] = []
+    pending: list[tuple[str, list[tuple[str, dict]]]] = []
+    protected = placed_product_urls(session)
 
     def finish(url: str, status: str) -> None:
         nonlocal processed
@@ -170,21 +189,33 @@ async def crawl_store(
         batch = list(pending)
         pending.clear()
         try:
-            created_flags = [upsert_product(session, url, clean, commit=False)[1] for url, clean in batch]
+            results: list[list[Optional[bool]]] = []
+            for _, rows in batch:
+                flags: list[Optional[bool]] = []
+                for row_url, clean in rows:
+                    if row_url in protected or row_url.split("?")[0] in protected:
+                        flags.append(None)  # placed in a saved project: leave the row exactly as it is
+                        continue
+                    flags.append(upsert_product(session, row_url, clean, commit=False)[1])
+                results.append(flags)
             session.commit()
         except Exception as exc:  # noqa: BLE001
             session.rollback()
-            log.warning("%s: DB error for a batch of %d rows: %s", store.key, len(batch), exc)
+            log.warning("%s: DB error for a batch of %d pages: %s", store.key, len(batch), exc)
             for url, _ in batch:
                 report.failed["db_error"] += 1
                 finish(url, "fail:db_error")
             return
-        for (url, clean), created in zip(batch, created_flags):
-            if created:
-                report.created += 1
-            else:
-                report.updated += 1
-            report.by_category[clean["category"]] += 1
+        for (url, rows), flags in zip(batch, results):
+            for (_, clean), created in zip(rows, flags):
+                if created is None:
+                    report.kept += 1
+                    continue
+                if created:
+                    report.created += 1
+                else:
+                    report.updated += 1
+                report.by_category[clean["category"]] += 1
             finish(url, "ok")
 
     async def worker() -> None:
@@ -209,13 +240,22 @@ async def crawl_store(
                 report.skipped["no_data"] += 1
                 finish(url, "skip:no_data")
                 continue
-            clean, reason = validate_product(raw)
-            if clean is None:
+            # an adapter may return several rows for one page (size variants), each with its own url
+            raws = raw if isinstance(raw, list) else [dict(raw, url=url)]
+            good: list[tuple[str, dict]] = []
+            reason = "no_data"
+            for item in raws:
+                clean, why = validate_product(item)
+                if clean is None:
+                    reason = why
+                    log.debug("%s: skip %s (%s)", store.key, item.get("url"), why)
+                    continue
+                good.append((item.get("url") or url, clean))
+            if not good:
                 report.skipped[reason.split(":")[0]] += 1
-                log.debug("%s: skip %s (%s)", store.key, url, reason)
                 finish(url, f"skip:{reason}")
                 continue
-            pending.append((url, clean))
+            pending.append((url, good))
             if len(pending) >= batch_size:
                 write_batch()
             await asyncio.sleep(0)  # let other workers / the event loop breathe even without network I/O

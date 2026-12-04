@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
@@ -37,10 +38,24 @@ class ProductInfo:
     depth_cm: float
     height_cm: float
     palette: Optional[Palette] = None
+    store_name: str = ""
+    details: str = ""
+    #: vision + curated model spec (curated wins), see model_spec.py
+    spec: dict = field(default_factory=dict)
 
     @classmethod
     def from_product(cls, p: Product) -> "ProductInfo":
-        return cls(p.id, p.title, p.category, p.image_url, p.width_cm, p.depth_cm, p.height_cm)
+        from . import model_spec
+
+        vision: dict = {}
+        if p.model_spec:
+            try:
+                vision = json.loads(p.model_spec)
+            except ValueError:
+                vision = {}
+        spec = model_spec.merge(vision, model_spec.curated_for(p.product_url or ""))
+        return cls(p.id, p.title, p.category, p.image_url, p.width_cm, p.depth_cm, p.height_cm, store_name=p.store_name or "",
+                   details=p.details or "", spec=spec)
 
 
 class GenerationError(RuntimeError):
@@ -108,9 +123,12 @@ def build_category_mesh(
     palette: Optional[Palette] = None,
     title: str = "",
     seed: int = 0,
+    store: str = "",
+    details: str = "",
+    spec: Optional[dict] = None,
 ) -> trimesh.Scene:
     """Procedural model of a product (see procedural.py): coloured from the photo, styled per product."""
-    return build_model(category, w_cm, d_cm, h_cm, palette, title, seed)
+    return build_model(category, w_cm, d_cm, h_cm, palette, title, seed, store, details, spec)
 
 
 async def palette_for(info: ProductInfo) -> Optional[Palette]:
@@ -137,6 +155,7 @@ class MockGlbProvider(ImageTo3DProvider):
         scene = await asyncio.to_thread(
             build_category_mesh,
             product.category, product.width_cm, product.depth_cm, product.height_cm, product.palette, product.title, product.id,
+            product.store_name, product.details, product.spec,
         )
         data = await asyncio.to_thread(scene.export, file_type="glb")
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -300,6 +319,42 @@ def _generation_slots() -> asyncio.Semaphore:
     return _semaphores.setdefault(loop_id, asyncio.Semaphore(4))
 
 
+VISION_TIMEOUT_S = 120.0
+VISION_STORES = {"שמרת הזורע"}  # stores whose modeller builds from a spec (procedural_shw)
+
+
+async def _ensure_vision_spec(info: ProductInfo) -> None:
+    """Read the product photo into a model spec once (only when vision is configured); cached on the product."""
+    from . import model_spec, vision_spec
+
+    if info.store_name not in VISION_STORES or not vision_spec.enabled():
+        return
+    from ..db import get_engine
+
+    with Session(get_engine()) as session:
+        product = session.get(Product, info.id)
+        if product is None or product.model_spec is not None:
+            return
+    try:
+        spec = await asyncio.wait_for(
+            asyncio.to_thread(vision_spec.read_spec, info.title, info.category, info.details, info.image_url,
+                              info.width_cm, info.depth_cm, info.height_cm),
+            timeout=VISION_TIMEOUT_S,
+        )
+    except asyncio.TimeoutError:
+        log.info("vision spec timed out for product %s", info.id)
+        return
+    if not spec:
+        return
+    with Session(get_engine()) as session:
+        product = session.get(Product, info.id)
+        if product is not None:
+            product.model_spec = json.dumps(spec, ensure_ascii=False)
+            session.add(product)
+            session.commit()
+            info.spec = model_spec.merge(spec, model_spec.curated_for(product.product_url))
+
+
 async def run_generation(product_id: int) -> None:
     """Background task: generate + cache the GLB, then update the product row."""
     async with _generation_slots():
@@ -321,6 +376,7 @@ async def _run_generation(product_id: int) -> None:
     try:
         provider = get_provider()
         if isinstance(provider, MockGlbProvider):
+            await _ensure_vision_spec(info)
             try:  # colours from the product photo; a slow image host must never block the model
                 info.palette = await asyncio.wait_for(palette_for(info), timeout=PALETTE_TIMEOUT_S)
             except asyncio.TimeoutError:

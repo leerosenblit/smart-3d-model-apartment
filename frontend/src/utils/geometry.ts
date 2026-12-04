@@ -64,6 +64,145 @@ export function orthoSnap(from: Point, p: Point): Point {
   return Math.abs(dx) >= Math.abs(dy) ? { x: p.x, y: from.y } : { x: from.x, y: p.y }
 }
 
+// ---------------------------------------------------------------- wall drawing snaps
+
+export type WallSnapKind = 'endpoint' | 'wall' | 'align' | 'grid' | 'free'
+export interface WallSnap {
+  point: Point
+  kind: WallSnapKind
+  /** dashed helper lines to draw (alignment with an existing corner) */
+  guides: { a: Point; b: Point }[]
+}
+
+/** Where a straight line (y = c when `horizontal`, else x = c) crosses a wall's centre line, as the free coordinate. */
+function axisCrossing(horizontal: boolean, c: number, w: Wall): number | null {
+  const [a1, a2, b1, b2] = horizontal ? [w.y1, w.y2, w.x1, w.x2] : [w.x1, w.x2, w.y1, w.y2]
+  if (Math.abs(a2 - a1) < 0.5) return null // parallel to the line
+  const t = (c - a1) / (a2 - a1)
+  if (t < -EPS || t > 1 + EPS) return null
+  return b1 + t * (b2 - b1)
+}
+
+/**
+ * Snap a wall-drawing point. In order: an existing wall corner; with `from` + ortho, a point on the straight
+ * line from `from` where it meets another wall's centre line or lines up with a corner; without them, the
+ * centre line of the wall under the cursor; then corner alignment per axis; then the grid.
+ */
+export function snapWallPoint(
+  p: Point,
+  walls: Wall[],
+  o: { from?: Point; ortho: boolean; grid: number; thr: number; exclude?: Set<string> },
+): WallSnap {
+  const ws = o.exclude ? walls.filter((w) => !o.exclude!.has(w.id)) : walls
+  const e = snapToEndpoints(p, ws, o.thr)
+  if (e) return { point: { ...e }, kind: 'endpoint', guides: [] }
+  const ends = ws.flatMap((w) => [
+    { x: w.x1, y: w.y1 },
+    { x: w.x2, y: w.y2 },
+  ])
+  const g = (v: number) => (o.grid ? roundTo(v, o.grid) : v)
+
+  if (o.from && o.ortho) {
+    const horizontal = Math.abs(p.x - o.from.x) >= Math.abs(p.y - o.from.y)
+    const c = horizontal ? o.from.y : o.from.x
+    const m = horizontal ? p.x : p.y
+    const at = (v: number): Point => (horizontal ? { x: v, y: c } : { x: c, y: v })
+    let best: { v: number; d: number; kind: WallSnapKind; guide?: Point } | null = null
+    for (const w of ws) {
+      const v = axisCrossing(horizontal, c, w)
+      if (v === null) continue
+      const d = Math.abs(v - m) - w.thicknessCm / 2
+      if (d <= o.thr && (!best || d < best.d)) best = { v, d, kind: 'wall' }
+    }
+    for (const q of ends) {
+      const v = horizontal ? q.x : q.y
+      const d = Math.abs(v - m)
+      if (Math.abs(v - (horizontal ? o.from.x : o.from.y)) < 1) continue // the start corner itself
+      if (d <= o.thr && (!best || d < best.d - 0.01)) best = { v, d, kind: 'align', guide: q }
+    }
+    if (best) {
+      const pt = at(best.v)
+      return { point: pt, kind: best.kind, guides: best.guide ? [{ a: best.guide, b: pt }] : [] }
+    }
+    return { point: at(g(m)), kind: o.grid ? 'grid' : 'free', guides: [] }
+  }
+
+  // free point: onto the centre line of the wall under / next to the cursor
+  const hit = nearestWall(p, ws, o.thr)
+  if (hit) {
+    const w = hit.wall
+    const len = wallLength(w)
+    const d = wallDir(w)
+    let off = hit.offsetCm
+    const axisX = Math.abs(d.y) < 1e-6
+    const axisY = Math.abs(d.x) < 1e-6
+    // line up with a corner along the wall if one is close, else round to the grid when the wall is straight
+    let guide: Point | undefined
+    for (const q of ends) {
+      const qo = (q.x - w.x1) * d.x + (q.y - w.y1) * d.y
+      if (qo > 0.5 && qo < len - 0.5 && Math.abs(qo - off) <= o.thr && dist(q, { x: w.x1 + d.x * qo, y: w.y1 + d.y * qo }) > 1) {
+        off = qo
+        guide = q
+        break
+      }
+    }
+    if (!guide && o.grid && (axisX || axisY)) {
+      const along = axisX ? w.x1 + d.x * off : w.y1 + d.y * off
+      const r = g(along)
+      off = clamp(axisX ? (r - w.x1) / d.x : (r - w.y1) / d.y, 0, len)
+    }
+    const pt = { x: w.x1 + d.x * off, y: w.y1 + d.y * off }
+    return { point: pt, kind: 'wall', guides: guide ? [{ a: guide, b: pt }] : [] }
+  }
+
+  let x = p.x
+  let y = p.y
+  let gx: Point | undefined
+  let gy: Point | undefined
+  for (const q of ends) {
+    if (Math.abs(q.x - p.x) <= o.thr && (!gx || Math.abs(q.x - p.x) < Math.abs(gx.x - p.x))) gx = q
+    if (Math.abs(q.y - p.y) <= o.thr && (!gy || Math.abs(q.y - p.y) < Math.abs(gy.y - p.y))) gy = q
+  }
+  x = gx ? gx.x : g(x)
+  y = gy ? gy.y : g(y)
+  const pt = { x, y }
+  const guides = [gx, gy].filter((q): q is Point => !!q).map((q) => ({ a: q, b: pt }))
+  return { point: pt, kind: guides.length ? 'align' : o.grid ? 'grid' : 'free', guides }
+}
+
+/**
+ * Thickness for a new wall from a to b: an existing wall it continues in a straight line (same centre line,
+ * touching or overlapping) lends its thickness, so the two read as one wall without a step.
+ */
+export function continuedWallThickness(a: Point, b: Point, walls: Wall[], fallback: number): number {
+  const len = dist(a, b)
+  if (len < 1) return fallback
+  const ux = (b.x - a.x) / len
+  const uy = (b.y - a.y) / len
+  for (const w of walls) {
+    const d = wallDir(w)
+    if (Math.abs(d.x * uy - d.y * ux) > 0.02) continue // not parallel
+    const off = (q: Point) => Math.abs((q.x - w.x1) * -d.y + (q.y - w.y1) * d.x)
+    if (off(a) > 1 || off(b) > 1) continue // parallel but beside it
+    const wl = wallLength(w)
+    const along = (q: Point) => (q.x - w.x1) * d.x + (q.y - w.y1) * d.y
+    const lo = Math.min(along(a), along(b))
+    const hi = Math.max(along(a), along(b))
+    if (hi >= -1 && lo <= wl + 1) return w.thicknessCm
+  }
+  return fallback
+}
+
+/** Every wall end that sits on the given point (walls joined at a corner move together). */
+export function endsAt(p: Point, walls: Wall[], tol = 0.5): { id: string; end: 1 | 2 }[] {
+  const out: { id: string; end: 1 | 2 }[] = []
+  for (const w of walls) {
+    if (dist(p, { x: w.x1, y: w.y1 }) <= tol) out.push({ id: w.id, end: 1 })
+    else if (dist(p, { x: w.x2, y: w.y2 }) <= tol) out.push({ id: w.id, end: 2 })
+  }
+  return out
+}
+
 // ---------------------------------------------------------------- polygons
 
 export const wallCorners = (w: Wall): Point[] => {

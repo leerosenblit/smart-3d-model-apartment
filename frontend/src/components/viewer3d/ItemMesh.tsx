@@ -78,7 +78,9 @@ function ModelBody({ item, url }: { item: PlacedItem; url: string }) {
 
 export function ItemMesh({ item }: { item: PlacedItem }) {
   const ms = useAppStore((s) => s.modelStates[item.productId])
-  const selected = useAppStore((s) => s.selected?.type === 'item' && s.selected.id === item.id)
+  const selected = useAppStore(
+    (s) => (s.selected?.type === 'item' && s.selected.id === item.id) || s.selectedItemIds.includes(item.id),
+  )
   const controls = useThree((s) => s.controls) as unknown as { enabled: boolean } | null
 
   const w = cmToM(item.widthCm)
@@ -91,7 +93,11 @@ export function ItemMesh({ item }: { item: PlacedItem }) {
     if (e.button !== 0 || walkState.active) return
     e.stopPropagation()
     const st = useAppStore.getState()
-    st.setSelected({ type: 'item', id: item.id })
+    if (e.nativeEvent.ctrlKey || e.nativeEvent.metaKey) {
+      st.selectItem(item.id, true) // Ctrl/Cmd+click adds to / removes from the selection
+      return
+    }
+    st.selectItem(item.id, false) // keeps a group this item belongs to, so the drag moves all of it
     const p = rayToFloorCm(e.ray)
     if (!p) return
     st.pushHistory() // one undo entry per drag gesture

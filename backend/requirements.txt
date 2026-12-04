@@ -13,3 +13,4 @@ python-multipart>=0.0.9
 pytest>=8.0
 pillow>=10.3
 scipy>=1.11
+anthropic>=2.0  # optional: reading product photos into model specs (VISION_SPECS)

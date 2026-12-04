@@ -40,6 +40,8 @@ export function useCatalogLoader() {
       const query: ProductFilters & { limit: number } = {
         search: f.search.trim() || undefined,
         category: f.category || undefined,
+        store_name: f.store || undefined,
+        color: f.color || undefined,
         max_width_cm: f.maxWidthCm ? Number(f.maxWidthCm) : undefined,
         max_price_ils: f.maxPriceIls ? Number(f.maxPriceIls) : undefined,
         sort_by: f.sortBy,

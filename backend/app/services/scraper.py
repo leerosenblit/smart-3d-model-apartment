@@ -602,10 +602,11 @@ def upsert_product(
         "depth_cm": float(data["depth_cm"]),
         "height_cm": float(data["height_cm"]),
         "image_url": data.get("image_url") or "",
+        "details": data.get("details") or None,
     }
     if existing:
         for k, v in fields.items():
-            if k == "image_url" and not v:
+            if k in ("image_url", "details") and not v:
                 continue
             setattr(existing, k, v)
         existing.updated_at = utcnow()

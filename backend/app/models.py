@@ -45,6 +45,10 @@ class Product(SQLModel, table=True):
     model_3d_url: Optional[str] = None
     model_status: str = "none"
     model_error: Optional[str] = None
+    #: plain-text spec from the store page (finish, drawers / doors, leg height...), read by the 3D modeller
+    details: Optional[str] = None
+    #: JSON model spec read from the product photo by a vision model (see services/model_spec.py)
+    model_spec: Optional[str] = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 

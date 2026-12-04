@@ -14,7 +14,7 @@ from sqlmodel import Session, select
 
 from ..models import Product
 
-FIELDS = ["id", "store_name", "product_url", "title", "category", "price_ils", "width_cm", "depth_cm", "height_cm", "image_url"]
+FIELDS = ["id", "store_name", "product_url", "title", "category", "price_ils", "width_cm", "depth_cm", "height_cm", "image_url", "details"]
 
 
 #: Products whose URL starts with this are a household's own belongings (modelled by hand, no store page). They live
@@ -24,7 +24,7 @@ PRIVATE_URL_PREFIX = "owned://"
 
 def export_catalog(session: Session, path: Path) -> int:
     rows = [p for p in session.exec(select(Product).order_by(Product.id)).all() if not p.product_url.startswith(PRIVATE_URL_PREFIX)]
-    data = [{f: getattr(p, f) for f in FIELDS} for p in rows]
+    data = [{f: getattr(p, f) for f in FIELDS if f != "details" or p.details} for p in rows]
     path.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(path, "wt", encoding="utf-8", compresslevel=9) as fh:
         json.dump(data, fh, ensure_ascii=False, separators=(",", ":"))

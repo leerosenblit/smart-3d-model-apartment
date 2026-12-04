@@ -362,7 +362,7 @@ SANE: dict[str, tuple[tuple[float, float], tuple[float, float], tuple[float, flo
     "armchair": ((40, 140), (40, 140), (45, 140)),
     "tv_unit": ((30, 400), (15, 90), (10, 260)),
     "coffee_table": ((20, 160), (20, 130), (10, 80)),
-    "dining_table": ((40, 400), (40, 140), (35, 120)),
+    "dining_table": ((40, 400), (40, 200), (35, 120)),  # depth up to 200: sets with tucked-in chairs
     "chair": ((20, 200), (20, 90), (20, 160)),
     "bed": ((60, 260), (60, 260), (8, 250)),
     "wardrobe": ((15, 450), (12, 100), (15, 300)),
@@ -443,7 +443,7 @@ def validate_product(p: dict[str, Any]) -> tuple[Optional[dict[str, Any]], str]:
         else:
             return None, "no_dims"
     cat = resolve_table(cat, h)
-    if cat == "wardrobe":
+    if cat == "wardrobe" and not (p.get("wardrobe_confirmed") and h >= 150):
         cat = refine_wardrobe(title, h)
     if cat not in CATEGORY_SET:
         return None, "bad_category"
@@ -462,4 +462,5 @@ def validate_product(p: dict[str, Any]) -> tuple[Optional[dict[str, Any]], str]:
         "height_cm": round(h, 1),
         "image_url": img,
         "store_name": p.get("store_name") or "",
+        "details": (str(p.get("details") or "").strip()[:4000]) or None,
     }, ""

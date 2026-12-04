@@ -1,0 +1,18 @@
+{
+  "_about": "Hand-written model specs from looking at the product photos (see app/services/model_spec.py). Keyed by product URL; they win over the text and vision specs.",
+  "https://www.shw.co.il/buffet-yahalom": {"shape": "rounded_ends", "corner_radius_cm": 12, "handles": "slot"},
+  "https://www.shw.co.il/buffet-and-table-yahalom": {"shape": "rounded_ends", "corner_radius_cm": 12},
+  "https://www.shw.co.il/table-yahalom": {"shape": "rounded_ends", "corner_radius_cm": 12},
+  "https://www.shw.co.il/buffet-belina": {"shape": "rounded_ends", "corner_radius_cm": 19, "base": "wood_legs", "leg_style": "straight",
+    "sections": [{"type": "door", "count": 1}, {"type": "door", "count": 1}, {"type": "door", "count": 1}], "handles": "none"},
+  "https://www.shw.co.il/buffet-emilia": {"base": "panel_legs", "handles": "slot"},
+  "https://www.shw.co.il/buffet-noa": {"shape": "rounded_ends", "corner_radius_cm": 8, "base": "panel_legs", "leg_height_cm": 12,
+    "sections": [{"type": "door", "count": 1}, {"type": "door", "count": 1}, {"type": "door", "count": 1}], "handles": "none"},
+  "https://www.shw.co.il/buffet-noa-oak": {"shape": "rounded_ends", "corner_radius_cm": 8, "base": "panel_legs", "leg_height_cm": 12,
+    "sections": [{"type": "door", "count": 1}, {"type": "door", "count": 1}, {"type": "door", "count": 1}], "handles": "none"},
+  "https://www.shw.co.il/buffet-olive": {"shape": "rounded_ends", "corner_radius_cm": 6, "base": "wood_legs", "leg_style": "taper", "handles": "none",
+    "pattern": "plain", "sections": [{"type": "door", "count": 1}, {"type": "door", "count": 1, "pattern": "fluted_v"}, {"type": "door", "count": 1}]},
+  "https://www.shw.co.il/buffet-astro": {"base": "metal_legs", "leg_style": "splayed", "handles": "none",
+    "sections": [{"type": "door", "count": 1}, {"type": "door", "count": 1}, {"type": "door", "count": 1}],
+    "colors": {"body": "#2a2a2c", "front": "#cdbfac", "base": "#1e1e20"}}
+}
