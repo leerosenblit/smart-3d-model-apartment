@@ -114,6 +114,8 @@ export interface AppState {
   viewMode: ViewMode
   openingKind: OpeningKind
   newWallThicknessCm: number
+  /** footprint of new columns / pillars (a column is a short, thick wall) */
+  columnSizeCm: { w: number; d: number }
   orthoSnap: boolean
   gridSnap: boolean
   showFloors: boolean
@@ -152,6 +154,7 @@ export interface AppState {
   selectItem: (id: string, additive: boolean) => void
   setOpeningKind: (k: OpeningKind) => void
   setNewWallThickness: (v: number) => void
+  setColumnSize: (v: { w: number; d: number }) => void
   setOrthoSnap: (v: boolean) => void
   setGridSnap: (v: boolean) => void
   setShowFloors: (v: boolean) => void
@@ -238,6 +241,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   viewMode: 'split',
   openingKind: 'door',
   newWallThicknessCm: DEFAULT_WALL_THICKNESS_CM,
+  columnSizeCm: { w: 40, d: 40 },
   orthoSnap: true,
   gridSnap: true,
   showFloors: true,
@@ -282,6 +286,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   setOpeningKind: (k) => set({ openingKind: k }),
   setNewWallThickness: (v) => set({ newWallThicknessCm: v }),
+  setColumnSize: (v) => set({ columnSizeCm: { w: Math.max(10, v.w), d: Math.max(10, v.d) } }),
   setOrthoSnap: (v) => set({ orthoSnap: v }),
   setGridSnap: (v) => set({ gridSnap: v }),
   setShowFloors: (v) => set({ showFloors: v }),

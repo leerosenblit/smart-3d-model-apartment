@@ -70,6 +70,8 @@ export interface Wall {
    * snapping, and cannot hold openings.
    */
   virtual?: boolean
+  /** a free-standing column / pillar: never "sealed" to nearby walls like a door gap */
+  column?: boolean
 }
 
 /** passage = a broken-through stretch of wall: floor to ceiling, no door, no frame */
@@ -205,7 +207,7 @@ export interface FloorplanUploadResult {
   height_px: number
 }
 
-export type Tool = 'select' | 'calibrate' | 'wall' | 'divider' | 'opening' | 'ruler'
+export type Tool = 'select' | 'calibrate' | 'wall' | 'divider' | 'column' | 'opening' | 'ruler'
 export type ViewMode = '2d' | 'split' | '3d'
 /** For type 'room' the id is `${x}:${y}` — a plan point inside the room */
 export type Selection = { type: 'wall' | 'opening' | 'item' | 'room'; id: string } | null

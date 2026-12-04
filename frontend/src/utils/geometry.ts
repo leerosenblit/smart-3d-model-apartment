@@ -25,6 +25,11 @@ export function projectOnSegment(p: Point, a: Point, b: Point): { t: number; poi
   return { t, point, distance: dist(p, point) }
 }
 
+/** Doors at least this wide are drawn as sliding (glass) doors instead of hinged ones. */
+export const SLIDING_DOOR_MIN_CM = 180
+
+export const isSlidingDoor = (o: Pick<Opening, 'kind' | 'widthCm'>): boolean => o.kind === 'door' && o.widthCm >= SLIDING_DOOR_MIN_CM
+
 /** Walls that physically exist (virtual room dividers excluded). */
 export function solidWalls(walls: Wall[]): Wall[] {
   return walls.some((w) => w.virtual) ? walls.filter((w) => !w.virtual) : walls

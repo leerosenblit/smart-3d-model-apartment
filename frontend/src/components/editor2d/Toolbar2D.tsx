@@ -15,6 +15,7 @@ const TOOLS: { id: Tool; label: string; icon: string; hint: string }[] = [
     icon: '┆',
     hint: 'מפריד בין חדרים בלי קיר בפועל (למשל מטבח פתוח / סלון / מסדרון): משפיע על שמות, ריצוף וריהוט, לא נבנה בתלת־ממד',
   },
+  { id: 'column', label: 'עמוד', icon: '■', hint: 'עמוד / קורה יורדת עד הרצפה: לחיצה להצבה (נבנה בתלת־ממד וחוסם)' },
   { id: 'opening', label: 'פתחים', icon: '🚪', hint: 'לחצו על קיר להוספת דלת/חלון' },
   { id: 'ruler', label: 'סרגל', icon: '📏', hint: 'מדידת מרחק חופשי בס"מ' },
 ]
@@ -33,6 +34,8 @@ export function Toolbar2D({ onFit }: { onFit: () => void }) {
   const showFloors = useAppStore((s) => s.showFloors)
   const setShowFloors = useAppStore((s) => s.setShowFloors)
   const thickness = useAppStore((s) => s.newWallThicknessCm)
+  const columnSize = useAppStore((s) => s.columnSizeCm)
+  const setColumnSize = useAppStore((s) => s.setColumnSize)
   const setThickness = useAppStore((s) => s.setNewWallThickness)
   const ceiling = useAppStore((s) => s.ceilingHeightCm)
   const setCeiling = useAppStore((s) => s.setCeilingHeight)
@@ -81,6 +84,20 @@ export function Toolbar2D({ onFit }: { onFit: () => void }) {
           </button>
         ))}
       </div>
+
+      {tool === 'column' && (
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1">
+            רוחב
+            <input className="field ltr !w-14 !py-0.5" type="number" min={10} value={columnSize.w} onChange={(e) => setColumnSize({ ...columnSize, w: Number(e.target.value) || 40 })} />
+          </label>
+          <label className="flex items-center gap-1">
+            עומק
+            <input className="field ltr !w-14 !py-0.5" type="number" min={10} value={columnSize.d} onChange={(e) => setColumnSize({ ...columnSize, d: Number(e.target.value) || 40 })} />
+            ס"מ
+          </label>
+        </div>
+      )}
 
       {tool === 'divider' && (
         <label className="flex items-center gap-1">

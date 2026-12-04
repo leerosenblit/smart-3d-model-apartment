@@ -9,6 +9,7 @@ import {
   continuedWallThickness,
   dist,
   endsAt,
+  isSlidingDoor,
   itemCorners,
   nearestWall,
   orthoSnap,
@@ -188,6 +189,7 @@ export function Editor2D() {
   const scaleEstimated = useAppStore((s) => s.scaleEstimated)
   const openingKind = useAppStore((s) => s.openingKind)
   const thickness = useAppStore((s) => s.newWallThicknessCm)
+  const columnSize = useAppStore((s) => s.columnSizeCm)
   const ortho = useAppStore((s) => s.orthoSnap)
   const gridSnap = useAppStore((s) => s.gridSnap)
   const showFloors = useAppStore((s) => s.showFloors)
@@ -438,6 +440,12 @@ export function Editor2D() {
         commitWallTo(typedEnd() ?? snapWall(raw, chain?.last, e.altKey).point)
         break
       }
+      case 'column': {
+        // a column / pillar is a short, thick wall: it blocks, splits rooms and gets built in 3D
+        const p = snapPlan(raw, {})
+        useAppStore.getState().addWalls([{ x1: p.x - columnSize.w / 2, y1: p.y, x2: p.x + columnSize.w / 2, y2: p.y, thicknessCm: columnSize.d, column: true }])
+        break
+      }
       case 'opening': {
         const hit = nearestWall(raw, solidWalls(walls), 30 / viewRef.current.k)
         if (hit) {
@@ -532,6 +540,7 @@ export function Editor2D() {
       setWallSnap(sn)
       setCursor(sn.point)
     }
+    else if (tool === 'column') setCursor(snapPlan(raw, {}))
     else if (tool === 'ruler') setCursor(raw)
     else if (tool === 'opening') {
       const hit = nearestWall(raw, solidWalls(walls), 30 / viewRef.current.k)
@@ -858,7 +867,20 @@ export function Editor2D() {
                     strokeWidth={isSel ? 2 : 1}
                     vectorEffect="non-scaling-stroke"
                   />
-                  {isDoor ? (
+                  {isSlidingDoor(o) ? (
+                    <>
+                      {/* sliding door: two overlapping panels in the wall line */}
+                      <rect x={-o.widthCm / 2} y={-t / 4 - 1.5} width={o.widthCm * 0.55} height={3} fill="#bae6fd" stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                      <rect x={o.widthCm / 2 - o.widthCm * 0.55} y={t / 4 - 1.5} width={o.widthCm * 0.55} height={3} fill="#bae6fd" stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+                      <path
+                        d={`M ${-o.widthCm * 0.12} ${t / 2 + 6} L ${o.widthCm * 0.12} ${t / 2 + 6} M ${o.widthCm * 0.12 - 5} ${t / 2 + 3} L ${o.widthCm * 0.12} ${t / 2 + 6} L ${o.widthCm * 0.12 - 5} ${t / 2 + 9}`}
+                        fill="none"
+                        stroke={stroke}
+                        strokeWidth={1}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    </>
+                  ) : isDoor ? (
                     <>
                       <line x1={-o.widthCm / 2} y1={0} x2={-o.widthCm / 2} y2={o.widthCm} stroke={stroke} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
                       <path
@@ -1075,6 +1097,20 @@ export function Editor2D() {
                 ))}
               </g>
             )}
+            {tool === 'column' && cursor && (
+              <rect
+                x={cursor.x - columnSize.w / 2}
+                y={cursor.y - columnSize.d / 2}
+                width={columnSize.w}
+                height={columnSize.d}
+                fill={BRAND}
+                fillOpacity={0.35}
+                stroke={BRAND}
+                strokeWidth={1.5}
+                vectorEffect="non-scaling-stroke"
+                pointerEvents="none"
+              />
+            )}
             {drawing && cursor && <SnapMarker p={cursor} kind={wallSnap?.kind ?? 'free'} r={px(6)} />}
 
             {/* end handles of the selected wall: drag to stretch / straighten it; joined walls follow */}
@@ -1152,6 +1188,7 @@ export function Editor2D() {
             (chain
               ? 'לחצו להמשך · קליק ימני/Enter לסיום · Alt: ללא הצמדה'
               : 'קו חלוקה: מפריד בין חדרים בלי קיר בפועל (מטבח/סלון/מסדרון) · לחצו על קיר להתחלה')}
+          {tool === 'column' && 'לחצו להצבת עמוד (גודל בסרגל הכלים) · לנישה: הציבו עמוד בכל צד שלה'}
           {tool === 'opening' && `לחצו על קיר להוספת ${openingKind === 'door' ? 'דלת' : openingKind === 'passage' ? 'שבירת קיר (פתח מהרצפה עד התקרה) · את הרוחב משנים בחלונית למטה' : 'חלון'}`}
           {tool === 'ruler' && 'לחצו על שתי נקודות למדידה'}
           {tool === 'calibrate' && (calPts.length < 2 ? `סמנו נקודה ${calPts.length + 1} מתוך 2 על התוכנית` : 'הזינו את האורך הידוע')}

@@ -113,7 +113,7 @@ export function detectRooms(walls: Wall[], openings: Opening[] = []): RoomLayout
   // at another wall within door distance is closed with a virtual segment, so doors separate rooms.
   rasterWalls.forEach((a, ai) => {
     const len = wallLength(a)
-    if (len < 1) return
+    if (len < 1 || a.column) return
     const u = wallDir(a)
     for (const atEnd of [false, true]) {
       const e = atEnd ? { x: a.x2, y: a.y2 } : { x: a.x1, y: a.y1 }
@@ -121,7 +121,7 @@ export function detectRooms(walls: Wall[], openings: Opening[] = []): RoomLayout
       if (polys.some((poly, bi) => bi !== ai && pointInPolygon(e, poly))) continue // joined to another wall
       let best: number | null = null
       polys.forEach((poly, bi) => {
-        if (bi === ai) return
+        if (bi === ai || rasterWalls[bi]?.column) return // free-standing columns are not door jambs
         const t = rayPolygon(e, dir, poly)
         if (t !== null && t > 1 && t <= DOOR_SEAL_CM && (best === null || t < best)) best = t
       })
@@ -396,9 +396,24 @@ export function roomAt(layout: RoomLayout, x: number, y: number): number {
 }
 
 /** The stored style (last one wins) whose anchor point lies inside the given room. */
+/**
+ * The style that applies to a room. When several stored styles fall inside one room (rooms merged after a
+ * wall was removed, or a project typed room by room), the one nearest the room's centre wins - not
+ * simply the last one saved, which made e.g. a hallway name take over a whole open-plan living room.
+ */
 export function styleIndexForRoom(layout: RoomLayout, styles: RoomStyle[], roomId: number): number {
-  for (let i = styles.length - 1; i >= 0; i--) if (roomAt(layout, styles[i].x, styles[i].y) === roomId) return i
-  return -1
+  const room = layout.rooms.find((r) => r.id === roomId)
+  let best = -1
+  let bestD = Infinity
+  for (let i = styles.length - 1; i >= 0; i--) {
+    if (roomAt(layout, styles[i].x, styles[i].y) !== roomId) continue
+    const d = room ? Math.hypot(styles[i].x - room.rep.x, styles[i].y - room.rep.y) : 0
+    if (d < bestD - 1e-6) {
+      best = i
+      bestD = d
+    }
+  }
+  return best
 }
 
 export const roomKey = (room: RoomInfo): string => `${room.rep.x}:${room.rep.y}`
