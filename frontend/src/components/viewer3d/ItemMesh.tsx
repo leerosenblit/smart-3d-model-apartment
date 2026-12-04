@@ -5,10 +5,12 @@ import { useThree } from '@react-three/fiber'
 import { Edges, Html, useGLTF } from '@react-three/drei'
 import { useAppStore } from '../../store/useAppStore'
 import type { PlacedItem } from '../../types'
+import { isVintageCabinet } from '../../utils/customModels'
 import { CATEGORY_COLORS } from '../../utils/labels'
 import { normalizeGlbModel } from '../../utils/normalizeGlbModel'
 import { cmToM, deg2rad } from '../../utils/units'
 import { FixtureMesh } from './FixtureMesh'
+import { VintageCabinet } from './VintageCabinet'
 import { drag3d, rayToFloorCm, walkState } from './floor'
 
 const BRAND = '#2f7de1'
@@ -101,7 +103,7 @@ export function ItemMesh({ item }: { item: PlacedItem }) {
 
   return (
     <group
-      position={[cmToM(item.xCm), 0, cmToM(item.zCm)]}
+      position={[cmToM(item.xCm), cmToM(item.elevationCm ?? 0), cmToM(item.zCm)]}
       // plan rotation is clockwise-on-screen; three.js rotation.y is the opposite sense
       rotation={[0, -deg2rad(item.rotationDeg), 0]}
       onPointerDown={onPointerDown}
@@ -110,7 +112,9 @@ export function ItemMesh({ item }: { item: PlacedItem }) {
       userData={{ itemId: item.id }}
     >
       {item.fixture ? (
-        <FixtureMesh kind={item.fixture} widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} />
+        <FixtureMesh kind={item.fixture} widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} tint={item.tint} />
+      ) : isVintageCabinet(item) ? (
+        <VintageCabinet widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} paint={item.paint} />
       ) : ready ? (
         <ModelBoundary fallback={<Placeholder item={item} status="failed" />}>
           <Suspense fallback={<Placeholder item={item} status="generating" />}>

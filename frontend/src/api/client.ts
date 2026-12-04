@@ -19,13 +19,59 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response
+// --- backend availability -------------------------------------------------------------------------------------
+// The API takes a few seconds to boot and restarts when its code changes. A request that finds it down (the dev
+// proxy answers 503 + `x-backend-down`, or the fetch itself fails) is retried with a growing delay instead of
+// failing, so the app just waits and carries on once the API is back.
+const RETRY_WINDOW_MS = 60_000
+let waiters = 0
+const waitListeners = new Set<() => void>()
+/** True while at least one request is waiting for the API to come back. */
+export const isWaitingForBackend = (): boolean => waiters > 0
+export function onBackendWaitChange(cb: () => void): () => void {
+  waitListeners.add(cb)
+  return () => void waitListeners.delete(cb)
+}
+const setWaiters = (d: number) => {
+  waiters += d
+  waitListeners.forEach((cb) => cb())
+}
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/** `true` when the request never reached the API (so repeating it, even a POST, cannot double-apply it). */
+const neverArrived = (res: Response): boolean => res.status === 503 && res.headers.get('x-backend-down') === '1'
+
+async function fetchWithRetry(path: string, init?: RequestInit): Promise<Response> {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  const started = Date.now()
+  let waiting = false
   try {
-    res = await fetch(path, init)
-  } catch {
-    throw new ApiError(0, 'אין חיבור לשרת')
+    for (let attempt = 0; ; attempt++) {
+      let res: Response | null = null
+      try {
+        res = await fetch(path, init)
+      } catch {
+        // the dev server itself is unreachable: only reads are safe to repeat
+        if (method !== 'GET') throw new ApiError(0, 'אין חיבור לשרת')
+      }
+      if (res && !neverArrived(res)) return res
+      if (Date.now() - started > RETRY_WINDOW_MS) {
+        if (res) return res
+        throw new ApiError(0, 'אין חיבור לשרת')
+      }
+      if (!waiting) {
+        waiting = true
+        setWaiters(1)
+      }
+      await sleep(Math.min(500 + attempt * 250, 2500))
+    }
+  } finally {
+    if (waiting) setWaiters(-1)
   }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetchWithRetry(path, init)
   if (!res.ok) {
     let detail = res.statusText
     try {
@@ -50,6 +96,7 @@ export interface ProductFilters {
   search?: string
   category?: string
   store_name?: string
+  product_url?: string
   max_width_cm?: number
   max_depth_cm?: number
   max_price_ils?: number

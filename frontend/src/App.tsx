@@ -5,6 +5,7 @@ import { SelectionPanel } from './components/layout/SelectionPanel'
 import { Toasts } from './components/layout/Toasts'
 import { TopBar } from './components/layout/TopBar'
 import { Viewer3D } from './components/viewer3d/Viewer3D'
+import { useAutoSave } from './hooks/useAutoSave'
 import { useModelOrchestrator } from './hooks/useModelGeneration'
 import { useAppStore } from './store/useAppStore'
 
@@ -61,7 +62,9 @@ function useShortcuts() {
 
 export default function App() {
   const viewMode = useAppStore((s) => s.viewMode)
+  const setViewMode = useAppStore((s) => s.setViewMode)
   useModelOrchestrator()
+  useAutoSave()
   useFloorplanSize()
   useShortcuts()
 
@@ -83,6 +86,28 @@ export default function App() {
             <section className={`min-w-0 ${show2d ? 'w-1/2' : 'w-full'}`}>
               <Viewer3D />
             </section>
+          )}
+          {/* close the plan to look at the 3D view only, and bring it back */}
+          {show2d && show3d && (
+            <button
+              className="absolute left-1/2 top-1/2 z-30 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-slate-300 bg-white text-base shadow-md hover:bg-slate-50"
+              onClick={() => setViewMode('3d')}
+              title="סגור את התוכנית — תצוגת תלת-ממד בלבד"
+              aria-label="סגור את התוכנית"
+              data-testid="close-plan"
+            >
+              ✕
+            </button>
+          )}
+          {!show2d && (
+            <button
+              className="btn absolute start-2 top-1/2 z-30 -translate-y-1/2 shadow-md"
+              onClick={() => setViewMode('split')}
+              title="הצג שוב את התוכנית"
+              data-testid="show-plan"
+            >
+              ▤ תוכנית
+            </button>
           )}
           <SelectionPanel />
         </main>

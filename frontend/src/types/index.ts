@@ -80,13 +80,39 @@ export interface Opening {
 }
 
 /** Built-in bathroom/utility fixtures: 3D preview only (no catalog product, no price, not in the shopping list). */
-export type FixtureKind = 'toilet' | 'sink' | 'bathtub' | 'shower' | 'washer'
+export type FixtureKind =
+  | 'toilet' | 'sink' | 'bathtub' | 'shower' | 'washer'
+  // room dressing: kitchen worktop run, hanging towels, bath mat, laundry basket, plant, toilet-roll holder
+  | 'counter' | 'towel' | 'bath_mat' | 'laundry_basket' | 'plant' | 'toilet_roll'
+  // fitted kitchen modules (each one selectable): base doors, 3-drawer bank, oven tower, sink base, dishwasher, wall cabinet, shelf, tiled splashback
+  | 'kitchen_base' | 'kitchen_drawers' | 'kitchen_tower' | 'kitchen_sink' | 'kitchen_dishwasher' | 'kitchen_upper' | 'wall_shelf' | 'kitchen_splash'
+  // fixed building services: tumble dryer, boiler, AC (outdoor unit, mini-split, grille, drywall soffit with linear vent), MAMAD filter unit
+  | 'dryer' | 'boiler' | 'ac_condenser' | 'ac_split' | 'ac_grille' | 'soffit' | 'mamad_filter'
+  // lighting and wall details: bell pendant, flush dome lamp, small downlight, video intercom, two-tone wall band, balcony marble curb, balcony floor surface
+  | 'pendant' | 'ceiling_lamp' | 'downlight' | 'intercom' | 'wall_band' | 'balcony_curb' | 'balcony_floor'
+
+/** Live paint job of a repaintable item (the vintage glass cabinet). `color: null` keeps the original stained oak. */
+export interface PaintSettings {
+  color: string | null
+  /** paint only the carcass and doors, keep the top in natural wood */
+  twoTone: boolean
+  hardware: 'brass' | 'black' | 'gold'
+}
 
 export interface PlacedItem {
   id: string
   productId: number
   /** set for preview-only fixtures (productId is 0 and priceIls 0 for these) */
   fixture?: FixtureKind
+  /** placed by auto-furnish (not chosen by the user): rebuilt when the walls are re-detected */
+  auto?: boolean
+  /** height of the item's underside above the floor (wall-mounted TV, hooks, a hob on a worktop); 0 = on the floor */
+  elevationCm?: number
+  /** colour for fixtures that come in several (towels, bath mat) */
+  tint?: string
+  paint?: PaintSettings
+  /** ticked off the shopping list: already bought, so it no longer counts towards what is left to buy */
+  purchased?: boolean
   xCm: number
   /** plan-y (maps to world z) */
   zCm: number
@@ -103,10 +129,10 @@ export interface PlacedItem {
   imageUrl: string
 }
 
-export type FloorMaterialId = 'oak' | 'walnut' | 'tile_white' | 'tile_beige' | 'concrete' | 'carpet'
+export type FloorMaterialId = 'oak' | 'walnut' | 'tile_white' | 'tile_beige' | 'tile_greige' | 'moroccan' | 'concrete' | 'carpet'
 
 export type RoomKind =
-  | 'bedroom' | 'master' | 'kids' | 'office' | 'living' | 'dining' | 'kitchen'
+  | 'bedroom' | 'master' | 'kids' | 'office' | 'guest' | 'living' | 'dining' | 'kitchen'
   | 'bathroom' | 'toilet' | 'laundry' | 'hallway' | 'balcony' | 'closet' | 'storage' | 'room'
 
 /** Room-name hint read from the plan image (OCR), in plan centimeters. */

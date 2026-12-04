@@ -15,6 +15,8 @@ export const FLOOR_MATERIALS: FloorMaterial[] = [
   { id: 'walnut', label: 'פרקט אגוז', tileCm: 240, roughness: 0.5 },
   { id: 'tile_white', label: 'אריחים לבנים', tileCm: 120, roughness: 0.35 },
   { id: 'tile_beige', label: 'אריחים בז׳', tileCm: 90, roughness: 0.4 },
+  { id: 'tile_greige', label: 'פורצלן 80×80 גריז׳', tileCm: 160, roughness: 0.45 },
+  { id: 'moroccan', label: 'אריחי מרוקאי שחור-לבן', tileCm: 80, roughness: 0.35 },
   { id: 'concrete', label: 'בטון מוחלק', tileCm: 256, roughness: 0.8 },
   { id: 'carpet', label: 'שטיח קיר-לקיר', tileCm: 128, roughness: 1 },
 ]
@@ -125,6 +127,47 @@ function paintTiles(tileCm: number, count: number, base: [number, number, number
   return c
 }
 
+/** Black-and-white encaustic tiles, 20 cm each: a four-point star over a ring, framed by a thin border. */
+function paintMoroccan(): HTMLCanvasElement {
+  const T = 20
+  const n = 4
+  const S = T * n
+  const [c, ctx] = makeCanvas(S, S)
+  ctx.fillStyle = '#f2f0ec'
+  ctx.fillRect(0, 0, S, S)
+  for (let i = 0; i < n; i++)
+    for (let j = 0; j < n; j++) {
+      const x = i * T
+      const y = j * T
+      const cx = x + T / 2
+      const cy = y + T / 2
+      ctx.strokeStyle = '#1b1b1d'
+      ctx.lineWidth = 1
+      ctx.strokeRect(x + 1.5, y + 1.5, T - 3, T - 3)
+      ctx.fillStyle = '#1b1b1d'
+      ctx.beginPath() // four-pointed star
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4 - Math.PI / 2
+        const r = k % 2 === 0 ? T * 0.42 : T * 0.15
+        ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r)
+      }
+      ctx.closePath()
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(cx, cy, T * 0.1, 0, Math.PI * 2)
+      ctx.fillStyle = '#f2f0ec'
+      ctx.fill()
+      // corner quarter-circles make the pattern read as flowers where four tiles meet
+      ctx.fillStyle = '#1b1b1d'
+      for (const [qx, qy] of [[x, y], [x + T, y], [x, y + T], [x + T, y + T]]) {
+        ctx.beginPath()
+        ctx.arc(qx, qy, T * 0.2, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
+  return c
+}
+
 function paintConcrete(): HTMLCanvasElement {
   const S = 256
   const [c, ctx] = makeCanvas(S, S)
@@ -169,6 +212,8 @@ export function patternTile(id: FloorMaterialId): HTMLCanvasElement {
       case 'walnut': t = paintPlanks(22, 36, 29, 202); break
       case 'tile_white': t = paintTiles(60, 2, [236, 238, 241], 'rgba(150,155,162,0.75)', 5); break
       case 'tile_beige': t = paintTiles(45, 2, [218, 203, 180], 'rgba(150,135,110,0.75)', 9); break
+      case 'tile_greige': t = paintTiles(80, 2, [200, 197, 190], 'rgba(130,128,122,0.7)', 13); break
+      case 'moroccan': t = paintMoroccan(); break
       case 'concrete': t = paintConcrete(); break
       default: t = paintCarpet()
     }

@@ -40,11 +40,19 @@ export default function ModelGallery() {
   const rows = entries ? Math.ceil(entries.length / COLS) : 1
   // ?gallery&row=N frames a single row up close (for visual review)
   const focusRow = new URLSearchParams(window.location.search).get('row')
-  const cx = (COLS * SPACING) / 2 - 1.5
+  // ?gallery&row=N&col=C centres that cell instead of the middle of the row
+  const focusCol = new URLSearchParams(window.location.search).get('col')
+  const cx = focusCol !== null ? Number(focusCol) * SPACING : (COLS * SPACING) / 2 - 1.5
+  // &dist=1.2 pulls the camera in for small pieces (decor, electronics)
+  const dist = Number(new URLSearchParams(window.location.search).get('dist') ?? 0)
   const camPos: [number, number, number] =
-    focusRow !== null ? [cx, 3.2, Number(focusRow) * SPACING + 7.2] : [cx, 13, rows * SPACING + 11]
+    focusRow !== null
+      ? dist > 0
+        ? [cx + dist * 0.35, 0.55 + dist * 0.35, Number(focusRow) * SPACING + dist]
+        : [cx, 3.2, Number(focusRow) * SPACING + 7.2]
+      : [cx, 13, rows * SPACING + 11]
   const camTarget: [number, number, number] =
-    focusRow !== null ? [cx, 0.5, Number(focusRow) * SPACING] : [cx, 0.2, (rows * SPACING) / 2 - 1.5]
+    focusRow !== null ? [cx, dist > 0 ? 0.25 : 0.5, Number(focusRow) * SPACING] : [cx, 0.2, (rows * SPACING) / 2 - 1.5]
   return (
     <div style={{ position: 'fixed', inset: 0, background: '#dfe6ee' }}>
       {entries && entries.length === 0 && <p style={{ padding: 20 }}>Run: cd backend && python -m scripts.model_gallery</p>}

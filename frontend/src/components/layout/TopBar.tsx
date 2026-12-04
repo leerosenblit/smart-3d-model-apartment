@@ -4,7 +4,10 @@ import { selectBudgetTotal, useAppStore } from '../../store/useAppStore'
 import type { ViewMode } from '../../types'
 import { autoDetectWalls } from '../../utils/autoDetect'
 import { formatIls } from '../../utils/format'
+import { flushSave, startNewProject } from '../../utils/projectSave'
+import { OptionsMenu } from './OptionsMenu'
 import { LoadProjectModal } from './ProjectModals'
+import { SaveStatusBadge } from './SaveStatusBadge'
 
 const VIEW_MODES: { id: ViewMode; label: string }[] = [
   { id: '2d', label: 'דו-ממד 2D' },
@@ -27,23 +30,9 @@ export function TopBar() {
   const [uploading, setUploading] = useState(false)
 
   const save = async () => {
-    const s = useAppStore.getState()
-    const body = {
-      name: s.projectName.trim() || 'פרויקט ללא שם',
-      floorplan_image_url: s.floorplanUrl,
-      pixels_per_cm: s.pixelsPerCm,
-      scene: {
-        ceilingHeightCm: s.ceilingHeightCm,
-        walls: s.walls,
-        openings: s.openings,
-        placedItems: s.placedItems,
-        roomStyles: s.roomStyles,
-      },
-    }
     setSaving(true)
     try {
-      const p = s.projectId ? await api.updateProject(s.projectId, body) : await api.createProject(body)
-      s.setProjectId(p.id)
+      await flushSave(true)
       toast('הפרויקט נשמר', 'success')
     } catch (e) {
       toast(e instanceof Error ? e.message : 'שגיאה בשמירה', 'error')
@@ -52,12 +41,8 @@ export function TopBar() {
     }
   }
 
-  const newProject = () => {
-    const s = useAppStore.getState()
-    const dirty = s.walls.length + s.placedItems.length + s.openings.length > 0
-    if (dirty && !window.confirm('להתחיל פרויקט חדש? שינויים שלא נשמרו יאבדו.')) return
-    s.resetProject()
-  }
+  // the current plan is saved automatically first, so starting a new one never loses work
+  const newProject = () => void startNewProject().catch((e) => toast(e instanceof Error ? e.message : 'שגיאה', 'error'))
 
   const onFile = async (file: File | undefined) => {
     if (!file) return
@@ -99,6 +84,7 @@ export function TopBar() {
           aria-label="שם הפרויקט"
           data-testid="project-name"
         />
+        <SaveStatusBadge />
       </div>
 
       <div className="flex gap-1">
@@ -108,6 +94,7 @@ export function TopBar() {
         <button className="btn" onClick={save} disabled={saving} data-testid="save-project">
           💾 {saving ? 'שומר…' : 'שמור'}
         </button>
+        <OptionsMenu />
         <button className="btn" onClick={() => setShowLoad(true)} data-testid="load-project">
           📂 פתח
         </button>

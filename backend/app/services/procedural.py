@@ -649,6 +649,111 @@ def build_decor(c: Ctx) -> list[trimesh.Trimesh]:
     return out
 
 
+SEATING_SET = r"מערכת ישיבה|סט ישיבה|פינת ישיבה|seating set|patio set|lounge set"
+
+# real piece sizes (m) of a classic 3+1+1 + coffee table set; the whole group is rescaled to the product footprint
+_SET_SOFA = (1.63, 0.68, 0.74)
+_SET_CHAIR = (0.60, 0.68, 0.74)
+_SET_TABLE = (0.92, 0.52, 0.35)
+_SET_GAP = 0.35  # sofa front -> table
+_SET_SIDE = 0.08  # table side -> armchair
+_CUSHION: Color = (233, 226, 208)  # cream outdoor cushions
+_TUBE = 0.04  # square aluminium tube
+
+
+def _outdoor_seat(w: float, d: float, h: float, seats: int, frame: Color, wood: Color, cushion: Color) -> list[trimesh.Trimesh]:
+    """Slim aluminium-frame lounge seat: open tube frame, wooden arm boards and thick loose cushions.
+
+    Front is +z, the back rail is at -z. ``seats`` is the number of seat cushions (1 = armchair).
+    """
+    t = _TUBE
+    out: list[trimesh.Trimesh] = []
+    seat_y = 0.27  # top of the seat rails
+    arm_y = 0.58  # top of the arm boards
+    # legs + seat rails
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            out.append(box((t, seat_y, t), (sx * (w / 2 - t), seat_y / 2, sz * (d / 2 - t)), frame))
+    out.append(box((w - 2 * t, 0.05, t), (0, seat_y - 0.025, d / 2 - t), frame))  # front rail
+    out.append(box((w - 2 * t, 0.05, t), (0, seat_y - 0.025, -d / 2 + t), frame))  # back rail
+    for sx in (-1, 1):
+        out.append(box((t, 0.05, d - 2 * t), (sx * (w / 2 - t), seat_y - 0.025, 0), frame))  # side rails
+        # arm frame: posts up to the wooden board, a lower rail between them, then the board itself
+        for sz in (-1, 1):
+            out.append(box((t, arm_y - seat_y, t), (sx * (w / 2 - t), (seat_y + arm_y) / 2, sz * (d / 2 - t)), frame))
+        out.append(box((0.03, 0.03, d - 2 * t), (sx * (w / 2 - t), 0.42, 0), frame))
+        out.append(box((0.08, 0.03, d - 0.02), (sx * (w / 2 - t), arm_y + 0.015, 0), wood))
+    # back frame: two uprights, top rail and a mid rail
+    for sx in (-1, 1):
+        out.append(box((t, h - seat_y, t), (sx * (w / 2 - t), (seat_y + h) / 2, -d / 2 + t), frame))
+    out.append(box((w - 2 * t, t, t), (0, h - t / 2, -d / 2 + t), frame))
+    out.append(box((w - 2 * t, 0.03, t), (0, 0.52, -d / 2 + t), frame))
+    # cushions: a thick seat pad per seat and a leaning back pad
+    inner = w - 2 * t - 0.03
+    cw = inner / seats
+    for i in range(seats):
+        cx = -inner / 2 + cw * (i + 0.5)
+        out.append(rbox((cw - 0.012, 0.14, d - 0.14), (cx, seat_y + 0.07, 0.04), cushion, 0.14, 24, 12))
+        back = rbox((cw - 0.012, h - seat_y - 0.2, 0.13), (cx, seat_y + 0.14 + (h - seat_y - 0.2) / 2 + 0.01, -d / 2 + 0.15), cushion, 0.16, 24, 12)
+        out.append(tilt(back, deg_x=-9, about=(cx, seat_y + 0.14, -d / 2 + 0.15)))
+    return out
+
+
+def _outdoor_table(w: float, d: float, h: float, frame: Color, wood: Color) -> list[trimesh.Trimesh]:
+    """Coffee table: wood-look slatted top on a slim aluminium frame."""
+    t = 0.035
+    top_t = 0.03
+    out: list[trimesh.Trimesh] = []
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            out.append(box((t, h - top_t, t), (sx * (w / 2 - 0.05), (h - top_t) / 2, sz * (d / 2 - 0.05)), frame))
+    out.append(box((w - 0.06, 0.04, t), (0, h - top_t - 0.02, d / 2 - 0.05), frame))
+    out.append(box((w - 0.06, 0.04, t), (0, h - top_t - 0.02, -d / 2 + 0.05), frame))
+    for sx in (-1, 1):
+        out.append(box((t, 0.04, d - 0.06), (sx * (w / 2 - 0.05), h - top_t - 0.02, 0), frame))
+    out.append(box((w - 0.1, 0.02, t), (0, 0.12, 0), frame))  # lower stretcher
+    slats = 7  # slatted top, with the grooves between them showing as thin gaps
+    sw = d / slats
+    for i in range(slats):
+        out.append(box((w, top_t, sw - 0.006), (0, h - top_t / 2, -d / 2 + sw * (i + 0.5)), wood))
+    return out
+
+
+def build_seating_set(c: Ctx) -> list[trimesh.Trimesh]:
+    """Sofa at the back, coffee table in front of it and an armchair on each side facing the table."""
+    sofa_w, sofa_d, sofa_h = _SET_SOFA
+    ch_w, ch_d, ch_h = _SET_CHAIR
+    t_w, t_d, t_h = _SET_TABLE
+    # armchairs are turned 90 deg, so they extend ch_d along x
+    set_w = max(sofa_w, t_w + 2 * (_SET_SIDE + ch_d))
+    set_d = sofa_d + _SET_GAP + t_d
+    z_back = -set_d / 2
+    named = colors_from_title(c.title)
+    frame = named[0] if named else WHITE  # aluminium sets are white unless the title names another colour
+    wood = WOOD_LIGHT
+    cushion = _CUSHION if not named else mix(named[-1], WHITE, 0.55)
+
+    parts: list[trimesh.Trimesh] = []
+    for m in _outdoor_seat(sofa_w, sofa_d, sofa_h, 3, frame, wood, cushion):
+        m.apply_translation([0, 0, z_back + sofa_d / 2])
+        parts.append(m)
+    table_z = z_back + sofa_d + _SET_GAP + t_d / 2
+    for m in _outdoor_table(t_w, t_d, t_h, frame, wood):
+        m.apply_translation([0, 0, table_z])
+        parts.append(m)
+    for side in (-1, 1):
+        for m in _outdoor_seat(ch_w, ch_d, ch_h, 1, frame, wood, cushion):
+            spin(m, -90 * side)  # front (+z) turns toward the table
+            m.apply_translation([side * (t_w / 2 + _SET_SIDE + ch_d / 2), 0, table_z])
+            parts.append(m)
+    # rescale the group so it fills the product footprint exactly
+    sx, sz = c.w / set_w, c.d / set_d
+    sy = c.h / max(sofa_h, ch_h)
+    for m in parts:
+        m.apply_scale([sx, sy, sz])
+    return parts
+
+
 def build_other(c: Ctx) -> list[trimesh.Trimesh]:
     if c.has(r"ספרי|מדפ|bookcase|shelf|shelving|BILLY|KALLAX"):
         return build_shelf_unit(c)
@@ -703,7 +808,12 @@ def build_model(
     w, d, h = max(w_cm, 5) / 100.0, max(d_cm, 5) / 100.0, max(h_cm, 1) / 100.0
     pal = palette or DEFAULT_PALETTES.get(category, DEFAULT_PALETTES["other"])
     ctx = Ctx(w, d, h, pal, title or "", random.Random(seed * 7919 + len(title)))
-    parts = _BUILDERS.get(category, build_other)(ctx)
+    from .procedural_owned import special_builder  # lazy: that module imports the primitives above
+
+    builder = special_builder(title or "", category)
+    if builder is None:
+        builder = build_seating_set if re.search(SEATING_SET, title or "", re.IGNORECASE) and category in ("sofa", "armchair", "other") else _BUILDERS.get(category, build_other)
+    parts = builder(ctx)
     scene = trimesh.Scene()
     for i, m in enumerate(parts):
         _ = m.vertex_normals  # computed so smooth shading is exported

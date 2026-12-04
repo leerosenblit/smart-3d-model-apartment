@@ -26,8 +26,12 @@ cleanup() { echo; echo "Shutting down…"; for p in "${pids[@]}"; do kill "$p" 2
 trap cleanup EXIT INT TERM
 
 echo "› API      → http://localhost:8000  (docs: /docs)"
-(cd backend && "../$PY" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload) &
+(cd backend && "../$PY" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app) &
 pids+=($!)
+
+# the API needs several seconds to boot: start the frontend only once it answers
+echo "› Waiting for the API…"
+for _ in $(seq 1 90); do curl -sf -o /dev/null http://127.0.0.1:8000/api/health && break; sleep 1; done
 
 echo "› Frontend → http://localhost:5173"
 (cd frontend && npm run dev -- --host 127.0.0.1) &

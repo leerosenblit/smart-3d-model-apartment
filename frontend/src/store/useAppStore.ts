@@ -55,10 +55,15 @@ const sceneOf = (s: AppState): SceneState => ({
   roomStyles: s.roomStyles,
 })
 
+export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
+
 export interface AppState {
   // project / floorplan
   projectId: number | null
   projectName: string
+  /** autosave state shown next to the save button */
+  saveStatus: SaveStatus
+  lastSavedAt: number | null
   floorplanUrl: string | null
   floorplanSize: { w: number; h: number } | null
   floorplanOpacity: number
@@ -103,6 +108,7 @@ export interface AppState {
   // actions
   setProjectName: (name: string) => void
   setProjectId: (id: number | null) => void
+  setSaveStatus: (status: SaveStatus, savedAt?: number | null) => void
   setFloorplan: (url: string | null, size?: { w: number; h: number } | null) => void
   setFloorplanSize: (size: { w: number; h: number } | null) => void
   setFloorplanOpacity: (v: number) => void
@@ -148,7 +154,9 @@ export interface AppState {
   /** Live move during a drag gesture (no history entry — call pushHistory() at drag start). */
   moveItemLive: (id: string, xCm: number, zCm: number) => void
   setItemRotationLive: (id: string, deg: number) => void
-  updateItem: (id: string, patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg'>>, key?: string) => void
+  updateItem: (id: string, patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint'>>, key?: string) => void
+  /** Mark every placed copy of the given products as bought (or not yet) in one undo step. */
+  setProductsPurchased: (productIds: number[], purchased: boolean) => void
   rotateItem90: (id: string) => void
   duplicateItem: (id: string) => string | null
   removeItem: (id: string) => void
@@ -177,6 +185,8 @@ export interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   projectId: null,
   projectName: 'פרויקט חדש',
+  saveStatus: 'idle',
+  lastSavedAt: null,
   floorplanUrl: null,
   floorplanSize: null,
   floorplanOpacity: 0.6,
@@ -210,6 +220,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setProjectName: (name) => set({ projectName: name }),
   setProjectId: (id) => set({ projectId: id }),
+  setSaveStatus: (saveStatus, savedAt) =>
+    set((s) => ({ saveStatus, lastSavedAt: savedAt === undefined ? s.lastSavedAt : savedAt })),
   setFloorplan: (url, size = null) => set({ floorplanUrl: url, floorplanSize: size, floorplanVisible: true }),
   setFloorplanSize: (size) => set({ floorplanSize: size }),
   setFloorplanOpacity: (v) => set({ floorplanOpacity: v }),
@@ -230,7 +242,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setAutoFurnish: (v) => set({ autoFurnish: v }),
   addPlacedItems: (items, replace = false) => {
     get().pushHistory()
-    set((s) => ({ placedItems: replace ? items : [...s.placedItems, ...items], selected: null }))
+    // "replace" swaps out what the app placed itself (and the fixtures) but never the user's own hand-picked items
+    set((s) => ({ placedItems: replace ? [...s.placedItems.filter((i) => !i.auto && !i.fixture), ...items] : [...s.placedItems, ...items], selected: null }))
   },
   upsertRoomStyle: (index, style, key) => {
     get().pushHistory(key ?? 'roomstyle')
@@ -333,6 +346,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       walls: replace ? newWalls : [...s.walls, ...newWalls],
       openings: replace ? newOpenings : [...s.openings, ...newOpenings],
       roomStyles: replace ? [] : s.roomStyles,
+      // furniture the app placed itself belongs to the OLD walls/room names (a bathtub in what is now the kitchen):
+      // drop it; the user's own items stay
+      placedItems: replace ? s.placedItems.filter((i) => !i.auto && !i.fixture) : s.placedItems,
       selected: null,
     }))
   },
@@ -394,6 +410,13 @@ export const useAppStore = create<AppState>((set, get) => ({
             }
           : i,
       ),
+    }))
+  },
+  setProductsPurchased: (productIds, purchased) => {
+    get().pushHistory()
+    const ids = new Set(productIds)
+    set((s) => ({
+      placedItems: s.placedItems.map((i) => (ids.has(i.productId) && !i.fixture ? { ...i, purchased: purchased || undefined } : i)),
     }))
   },
   rotateItem90: (id) => {

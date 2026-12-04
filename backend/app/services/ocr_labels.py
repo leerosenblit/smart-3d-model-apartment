@@ -81,23 +81,42 @@ def hebrew_available() -> bool:
         return False
 
 
-def read_words(image_path: Path, timeout: float = 90.0) -> list[Word]:
-    """Run Tesseract (Hebrew + English, sparse text mode) and return recognised words with positions."""
+def read_words(image_path: Path, timeout: float = 90.0, scale: int = 1) -> list[Word]:
+    """Run Tesseract (Hebrew + English, sparse text mode) and return recognised words with positions.
+
+    ``scale`` > 1 enlarges the image first (small label text is often only readable enlarged); the returned
+    positions are always in the ORIGINAL image's pixels.
+    """
     cmd = tesseract_cmd()
     if not cmd or not hebrew_available():
         return []
     try:
-        out = subprocess.run(
-            [cmd, str(image_path), "stdout", "-l", "heb+eng", "--psm", "11", "tsv"],
-            capture_output=True,
-            timeout=timeout,
-        )
+        target, tmp = str(image_path), None
+        if scale > 1:
+            import tempfile
+
+            from PIL import Image
+
+            tmp = tempfile.TemporaryDirectory()
+            with Image.open(image_path) as im:
+                gray = im.convert("L")
+                gray.resize((gray.width * scale, gray.height * scale), Image.LANCZOS).save(Path(tmp.name) / "scaled.png")
+            target = str(Path(tmp.name) / "scaled.png")
+        try:
+            out = subprocess.run(
+                [cmd, target, "stdout", "-l", "heb+eng", "--psm", "11", "tsv"],
+                capture_output=True,
+                timeout=timeout,
+            )
+        finally:
+            if tmp is not None:
+                tmp.cleanup()
     except Exception as exc:  # noqa: BLE001
         log.info("tesseract failed: %s", exc)
         return []
     text = out.stdout.decode("utf-8", errors="replace")
     words: list[Word] = []
-    for row in csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE):
+    for row in csv.DictReader(io.StringIO(text), delimiter="	", quoting=csv.QUOTE_NONE):
         try:
             t = (row.get("text") or "").strip()
             conf = float(row.get("conf") or -1)
@@ -105,7 +124,8 @@ def read_words(image_path: Path, timeout: float = 90.0) -> list[Word]:
                 continue
             words.append(
                 Word(
-                    t, conf, float(row["left"]), float(row["top"]), float(row["width"]), float(row["height"]),
+                    t, conf, float(row["left"]) / scale, float(row["top"]) / scale,
+                    float(row["width"]) / scale, float(row["height"]) / scale,
                     (int(row["block_num"]), int(row["par_num"]), int(row["line_num"])),
                 )
             )
@@ -179,10 +199,32 @@ def group_hints(words: list[Word]) -> list[RoomHint]:
     return hints
 
 
+_HINT_SCALES = (1, 2)  # tesseract reads different labels at different sizes ("מטבח" only appears enlarged)
+
+
+def _merge_hints(batches: list[list[RoomHint]]) -> list[RoomHint]:
+    """Union of the hints of several OCR passes; the same label read twice (same kinds, nearby) keeps the surer read."""
+    merged: list[RoomHint] = []
+    for hint in (h for batch in batches for h in batch):
+        twin = next(
+            (m for m in merged if set(m.kinds) & set(hint.kinds) and abs(m.x_px - hint.x_px) < 60 and abs(m.y_px - hint.y_px) < 40),
+            None,
+        )
+        if twin is None:
+            merged.append(hint)
+        elif hint.kinds_conf > twin.kinds_conf:
+            merged[merged.index(twin)] = hint
+    return merged
+
+
 def room_hints(image_path: Path) -> list[RoomHint]:
     """Room-name hints in image-pixel coordinates (empty when OCR is unavailable)."""
     try:
-        return group_hints(read_words(image_path))
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=len(_HINT_SCALES)) as pool:
+            batches = list(pool.map(lambda sc: group_hints(read_words(image_path, scale=sc)), _HINT_SCALES))
+        return _merge_hints(batches)
     except Exception as exc:  # noqa: BLE001
         log.info("room hint extraction failed: %s", exc)
         return []

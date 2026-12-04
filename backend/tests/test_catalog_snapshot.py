@@ -22,3 +22,20 @@ def test_snapshot_round_trip_keeps_ids_and_resets_models(engine, tmp_path):
         p = s.exec(select(Product)).one()
         assert (p.id, p.title, p.width_cm) == (7, "ספה", 200)
         assert p.model_status == "none" and p.model_3d_url is None
+
+
+def test_export_leaves_out_the_households_private_belongings(engine, tmp_path):
+    from app import db
+
+    db.init_db()
+    with Session(engine) as s:
+        s.add(Product(id=1, product_url="https://shop/sofa", title="ספה", category="sofa", price_ils=1, width_cm=1, depth_cm=1, height_cm=1, image_url=""))
+        s.add(Product(id=2, product_url="owned://living-room/l-sofa", store_name="רכישה פרטית", title="ספת L", category="sofa", price_ils=0,
+                      width_cm=1, depth_cm=1, height_cm=1, image_url=""))
+        s.commit()
+        assert export_catalog(s, tmp_path / "c.json.gz") == 1
+        s.delete(s.get(Product, 1))
+        s.delete(s.get(Product, 2))
+        s.commit()
+        import_catalog(s, tmp_path / "c.json.gz")
+        assert [p.product_url for p in s.exec(select(Product)).all()] == ["https://shop/sofa"]

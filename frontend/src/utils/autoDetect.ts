@@ -29,9 +29,11 @@ export async function autoDetectWalls(ppc: number | null): Promise<boolean> {
       now.setRoomStyles(stylesFromTyping(floor.layout, typed))
     }
     // furnish bedrooms + living room from the catalog (only into an empty apartment, never over the user's items)
+    // (when the user's own items remain, only the bathroom / laundry fixtures are rebuilt for the new rooms)
     let furnished = 0
-    if (useAppStore.getState().autoFurnish && useAppStore.getState().placedItems.length === 0) {
-      furnished = await furnishApartment({ quiet: true })
+    if (useAppStore.getState().autoFurnish) {
+      const empty = useAppStore.getState().placedItems.length === 0
+      furnished = await furnishApartment({ quiet: true, fixturesOnly: !empty })
     }
     const doors = res.walls.reduce((n, w) => n + w.openings.filter((o) => o.kind === 'door').length, 0)
     const windows = res.walls.reduce((n, w) => n + w.openings.filter((o) => o.kind === 'window').length, 0)

@@ -38,6 +38,7 @@ def list_products(
     search: Optional[str] = None,
     category: Optional[str] = None,
     store_name: Optional[str] = None,
+    product_url: Optional[str] = None,
     max_width_cm: Optional[float] = Query(None, gt=0),
     max_depth_cm: Optional[float] = Query(None, gt=0),
     max_price_ils: Optional[float] = Query(None, ge=0),
@@ -54,6 +55,8 @@ def list_products(
         stmt = stmt.where(Product.category == category)
     if store_name:
         stmt = stmt.where(Product.store_name == store_name)
+    if product_url:
+        stmt = stmt.where(Product.product_url == product_url)
     if max_width_cm is not None:
         stmt = stmt.where(Product.width_cm <= max_width_cm)
     if max_depth_cm is not None:

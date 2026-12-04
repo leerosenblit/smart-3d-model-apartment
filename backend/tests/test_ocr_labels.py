@@ -43,3 +43,15 @@ def test_room_hints_empty_when_tesseract_missing(monkeypatch, tmp_path):
     assert ocr_labels.read_words(tmp_path / "x.png") == []
     assert ocr_labels.room_hints(tmp_path / "x.png") == []
     ocr_labels.hebrew_available.cache_clear()
+
+
+def test_merge_hints_unions_passes_and_keeps_the_surer_duplicate():
+    from app.services.ocr_labels import RoomHint, _merge_hints
+
+    low = RoomHint(["dining"], "פ.אוכל", 560, 1072, 60)
+    high = RoomHint(["dining"], "פ.אוכל", 562, 1070, 91)  # same label read again at 2x, nearby
+    kitchen = RoomHint(["kitchen"], "מטבח", 563, 1176, 91)  # only readable at 2x
+    merged = _merge_hints([[low], [high, kitchen]])
+    assert [(h.kinds[0], h.kinds_conf) for h in merged] == [("dining", 91), ("kitchen", 91)]
+    far = RoomHint(["dining"], "פ.אוכל", 900, 300, 80)  # same kind elsewhere is a different label
+    assert len(_merge_hints([[low], [far]])) == 2

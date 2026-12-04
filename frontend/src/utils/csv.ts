@@ -12,18 +12,22 @@ export interface BomLine {
   widthCm: number
   depthCm: number
   heightCm: number
+  /** already bought: copies of one product that are bought and not yet bought form two separate lines */
+  purchased: boolean
 }
 
 export function buildBom(items: PlacedItem[]): BomLine[] {
-  const map = new Map<number, BomLine>()
+  const map = new Map<string, BomLine>()
   for (const it of items) {
     if (it.fixture) continue // preview-only fixtures are not for sale
-    const line = map.get(it.productId)
+    const key = `${it.productId}:${it.purchased ? 1 : 0}`
+    const line = map.get(key)
     if (line) {
       line.qty += 1
       line.subtotal += it.priceIls
     } else {
-      map.set(it.productId, {
+      map.set(key, {
+        purchased: !!it.purchased,
         productId: it.productId,
         title: it.title,
         storeName: it.storeName,

@@ -2,14 +2,21 @@ import { useMemo } from 'react'
 import { useFloor } from '../../hooks/useFloor'
 import { regenerateModel } from '../../hooks/useModelGeneration'
 import { useAppStore } from '../../store/useAppStore'
+import { isVintageCabinet } from '../../utils/customModels'
 import { computeClearances, wallLength } from '../../utils/geometry'
+import { PaintPanel } from './PaintPanel'
 import { formatCm, formatDims, formatIls } from '../../utils/format'
 import { FLOOR_MATERIALS, swatchUrl } from '../../utils/floorMaterials'
 import { ROOM_KINDS, ROOM_KIND_ORDER } from '../../utils/roomKinds'
-import type { RoomKind } from '../../types'
+import type { FixtureKind, RoomKind } from '../../types'
+import { DECK_VARIANTS } from '../viewer3d/FixtureMeshExtra'
 import { parseRoomKey, roomAt } from '../../utils/rooms'
 
 const SIDE_LABELS = { front: 'קדמי', back: 'אחורי', left: 'שמאל', right: 'ימין' } as const
+
+/** Fitted kitchen units can be repainted: the picked colour is used for their doors and drawer fronts. */
+const TINTABLE = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_tower', 'kitchen_sink', 'kitchen_upper', 'wall_band'])
+const DEFAULT_TINT: Partial<Record<FixtureKind, string>> = { wall_band: '#d4a24c' }
 
 function Num({
   label,
@@ -108,6 +115,42 @@ export function SelectionPanel() {
             </div>
             <Num label='X (ס"מ)' value={item.xCm} onChange={(v) => st().updateItem(item.id, { xCm: v }, `x:${item.id}`)} />
             <Num label='Z (ס"מ)' value={item.zCm} onChange={(v) => st().updateItem(item.id, { zCm: v }, `z:${item.id}`)} />
+            <Num
+              label='גובה מהרצפה (ס"מ)'
+              value={item.elevationCm ?? 0}
+              min={0}
+              max={300}
+              onChange={(v) => st().updateItem(item.id, { elevationCm: Math.max(0, Math.min(300, v)) }, `elev:${item.id}`)}
+              testId="item-elevation"
+            />
+            {item.fixture === 'balcony_floor' && (
+              <div>
+                <label className="label">ריצוף</label>
+                <select
+                  className="field !py-1"
+                  value={item.tint ?? 'wood'}
+                  onChange={(e) => st().updateItem(item.id, { tint: e.target.value }, `deck:${item.id}`)}
+                  data-testid="deck-variant"
+                >
+                  {DECK_VARIANTS.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {item.fixture && TINTABLE.has(item.fixture) && (
+              <div>
+                <label className="label">צבע דלתות</label>
+                <input
+                  type="color"
+                  value={item.tint ?? DEFAULT_TINT[item.fixture] ?? '#f3f3f1'}
+                  onChange={(e) => st().updateItem(item.id, { tint: e.target.value }, `tint:${item.id}`)}
+                  data-testid="fixture-tint"
+                />
+              </div>
+            )}
             {!item.fixture && (
               <button className="btn" onClick={() => void regenerateModel(item.productId)} title="צור מחדש את מודל התלת-ממד של המוצר" data-testid="regen-model">
                 🔄 מודל חדש
@@ -120,6 +163,7 @@ export function SelectionPanel() {
               🗑 מחק
             </button>
           </div>
+          {isVintageCabinet(item) && <PaintPanel item={item} />}
           {clearances.length > 0 && (
             <div className="flex flex-wrap gap-1.5 text-[11px]" data-testid="clearances">
               <span className="font-semibold text-slate-500">מרווחים:</span>

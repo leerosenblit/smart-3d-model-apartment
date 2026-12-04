@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import { useAppStore } from '../../store/useAppStore'
 import type { ProjectSummary } from '../../types'
+import { forgetCurrentProject, openProject } from '../../utils/projectSave'
 
 export function LoadProjectModal({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<ProjectSummary[] | null>(null)
   const toast = useAppStore((s) => s.toast)
-  const loadProject = useAppStore((s) => s.loadProject)
 
   const refresh = () =>
     api
@@ -24,9 +24,8 @@ export function LoadProjectModal({ onClose }: { onClose: () => void }) {
 
   const open = async (id: number) => {
     try {
-      const p = await api.getProject(id)
-      loadProject(p)
-      toast(`הפרויקט "${p.name}" נטען`, 'success')
+      const name = await openProject(id)
+      toast(`הפרויקט "${name}" נטען`, 'success')
       onClose()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'שגיאה בטעינה', 'error')
@@ -37,7 +36,7 @@ export function LoadProjectModal({ onClose }: { onClose: () => void }) {
     if (!window.confirm(`למחוק את "${p.name}"? לא ניתן לשחזר.`)) return
     try {
       await api.deleteProject(p.id)
-      if (useAppStore.getState().projectId === p.id) useAppStore.getState().setProjectId(null)
+      if (useAppStore.getState().projectId === p.id) forgetCurrentProject()
       void refresh()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'שגיאה במחיקה', 'error')

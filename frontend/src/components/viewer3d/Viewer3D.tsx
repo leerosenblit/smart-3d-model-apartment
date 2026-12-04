@@ -28,6 +28,15 @@ import { WalkController } from './WalkController'
 
 const GRID_STEP = 5
 
+/** Dev only: exposes the camera and orbit controls as window.__three so a view can be aimed from the console. */
+function DevCameraHandle() {
+  const three = useThree()
+  useEffect(() => {
+    ;(window as unknown as { __three: unknown }).__three = three
+  }, [three])
+  return null
+}
+
 function Lights() {
   return (
     <>
@@ -427,6 +436,7 @@ export function Viewer3D() {
         <SceneContents />
         <ContactShadows position={[0, 0.004, 0]} opacity={0.35} scale={40} blur={2.2} far={3} resolution={1024} />
         <DragController />
+        {import.meta.env.DEV && <DevCameraHandle />}
         {walk ? (
           <WalkController start={walk.start} lookAt={walk.lookAt} colliders={colliders} onLockChange={setLocked} />
         ) : (

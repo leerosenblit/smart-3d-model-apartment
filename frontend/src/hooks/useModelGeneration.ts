@@ -1,3 +1,4 @@
+import { isBuiltInModel } from '../utils/customModels'
 import { useEffect } from 'react'
 import { api } from '../api/client'
 import { useAppStore } from '../store/useAppStore'
@@ -108,7 +109,7 @@ export function useModelOrchestrator() {
   const items = useAppStore((s) => s.placedItems)
   const modelStates = useAppStore((s) => s.modelStates)
   useEffect(() => {
-    const ids = new Set(items.filter((i) => !i.fixture).map((i) => i.productId))
+    const ids = new Set(items.filter((i) => !isBuiltInModel(i)).map((i) => i.productId))
     ids.forEach((id) => {
       if (!modelStates[id]) void ensureModel(id)
     })
@@ -118,6 +119,7 @@ export function useModelOrchestrator() {
 /** Place a catalog product at (x, z) cm and kick off lazy generation if needed. */
 export function placeProduct(product: Product, xCm: number, zCm: number): string {
   const id = useAppStore.getState().addItemFromProduct(product, xCm, zCm)
-  void ensureModel(product.id, { retryFailed: true })
+  // the repaintable cabinet is drawn live in 3D: nothing to generate
+  if (!isBuiltInModel({ productUrl: product.product_url })) void ensureModel(product.id, { retryFailed: true })
   return id
 }

@@ -3,10 +3,14 @@ import { ensureModel } from '../hooks/useModelGeneration'
 import { useAppStore } from '../store/useAppStore'
 import type { Category, Product } from '../types'
 import { planFurniture, placementsToItems } from './autoFurnish'
-import type { FurnishRoom } from './autoFurnish'
+import type { FurnishRoom, OwnedFurniture } from './autoFurnish'
+import { isBuiltInModel } from './customModels'
 import { computeFloor } from './floorTexture'
+import { ALL_OWNED_URLS, APARTMENT_FITTINGS, OWNED_URLS } from './ownedItems'
 import { classifyRooms } from './roomTyping'
 import { roomStats } from './roomTyping'
+
+export { OWNED_URLS } from './ownedItems'
 
 const NEEDED: Category[] = ['bed', 'wardrobe', 'storage', 'desk', 'sofa', 'tv_unit', 'coffee_table', 'dining_table', 'chair']
 
@@ -14,7 +18,7 @@ const NEEDED: Category[] = ['bed', 'wardrobe', 'storage', 'desk', 'sofa', 'tv_un
  * Furnish the detected rooms (bedrooms, living room) from the real catalog and add the items to the scene
  * as ONE undo step. `replace` swaps out any existing furniture first. Returns the number of items placed.
  */
-export async function furnishApartment(opts: { replace?: boolean; quiet?: boolean } = {}): Promise<number> {
+export async function furnishApartment(opts: { replace?: boolean; quiet?: boolean; fixturesOnly?: boolean } = {}): Promise<number> {
   const st = useAppStore.getState()
   const floor = computeFloor(st.walls, st.roomStyles, st.openings)
   if (!floor) {
@@ -42,9 +46,21 @@ export async function furnishApartment(opts: { replace?: boolean; quiet?: boolea
     NEEDED.map((category) => api.listProducts({ category, sort_by: 'featured', limit: 400 }).catch(() => [] as Product[])),
   )
   const catalog: Partial<Record<Category, Product[]>> = {}
-  NEEDED.forEach((c, i) => (catalog[c] = lists[i]))
+  // what the household already owns is never suggested for another room
+  NEEDED.forEach((c, i) => (catalog[c] = lists[i].filter((p) => !ALL_OWNED_URLS.has(p.product_url))))
 
-  const placements = planFurniture(floor.layout, rooms, st.walls, st.openings, catalog)
+  const owned: OwnedFurniture = {}
+  const keys = Object.keys(OWNED_URLS) as (keyof OwnedFurniture)[]
+  const found = await Promise.all(
+    keys.map((k) => api.listProducts({ product_url: OWNED_URLS[k]!, limit: 1 }).then((l) => l[0]).catch(() => undefined)),
+  )
+  keys.forEach((k, i) => {
+    if (found[i]) owned[k] = found[i]
+  })
+
+  const planned = planFurniture(floor.layout, rooms, st.walls, st.openings, catalog, owned, { fittings: APARTMENT_FITTINGS })
+  // fixturesOnly: the user's own furniture stays, only bathroom / kitchen fixtures and what dresses them are rebuilt
+  const placements = opts.fixturesOnly ? planned.filter((p) => p.fixture || p.dressing) : planned
   if (!placements.length) {
     if (!opts.quiet) st.toast('לא נמצא ריהוט מתאים לחדרים בקטלוג', 'info')
     return 0
@@ -52,6 +68,6 @@ export async function furnishApartment(opts: { replace?: boolean; quiet?: boolea
   const items = placementsToItems(placements)
   useAppStore.getState().addPlacedItems(items, !!opts.replace)
   // lazy 3D: each distinct product is generated once (cached afterwards)
-  new Set(items.filter((i) => !i.fixture).map((i) => i.productId)).forEach((id) => void ensureModel(id))
+  new Set(items.filter((i) => !isBuiltInModel(i)).map((i) => i.productId)).forEach((id) => void ensureModel(id))
   return items.length
 }

@@ -101,11 +101,66 @@ describe('room + balcony detection', () => {
     expect(rails.some((s) => Math.abs(s.x1 - s.x2) < 1 && s.x1 > 850)).toBe(true) // the open right edge
   })
 
+  it('puts the bought seating set on the balcony, inside it and clear of the walls', () => {
+    const room = rectWalls(0, 0, 600, 500) // 4 x 3 m balcony open to the right
+    const walls = [...room, wall(600, 100, 1000, 100), wall(600, 400, 1000, 400)]
+    const door: Opening = { id: 'o1', wallId: room[1].id, kind: 'door', offsetCm: 250, widthCm: 120, heightCm: 210, sillCm: 0 }
+    const layout = detectRooms(walls, [door])!
+    const stats = roomStats(layout, walls, [door])
+    const outdoor = layout.rooms.find((r) => r.outdoor)!
+    const s = stats[outdoor.id]
+    const rooms: FurnishRoom[] = [
+      { id: outdoor.id, kind: 'balcony', areaM2: outdoor.areaCm2 / 10000, minX: s.minX, minY: s.minY, maxX: s.maxX, maxY: s.maxY },
+    ]
+    const set = product(77, 'sofa', 244, 155, 74)
+    const items = placementsToItems(planFurniture(layout, rooms, walls, [door], catalog, { balconySet: set }))
+    const bought = items.filter((i) => !i.fixture)
+    expect(bought.map((i) => i.productId)).toEqual([77])
+    expect(items.some((i) => i.fixture === 'balcony_curb')).toBe(true) // the marble curb splits the zones
+    const poly = itemCorners(bought[0])
+    expect(poly.every((p) => p.x > 600 && p.y > 100 && p.y < 400)).toBe(true)
+    for (const w of walls) expect(overlaps(poly, meshShape(w))).toBe(false)
+  })
+
+  it('leaves out the apartment-specific fittings (curb, deck) when they are switched off', () => {
+    const room = rectWalls(0, 0, 600, 500)
+    const walls = [...room, wall(600, 100, 1000, 100), wall(600, 400, 1000, 400)]
+    const door: Opening = { id: 'o1', wallId: room[1].id, kind: 'door', offsetCm: 250, widthCm: 120, heightCm: 210, sillCm: 0 }
+    const layout = detectRooms(walls, [door])!
+    const stats = roomStats(layout, walls, [door])
+    const outdoor = layout.rooms.find((r) => r.outdoor)!
+    const s = stats[outdoor.id]
+    const rooms: FurnishRoom[] = [
+      { id: outdoor.id, kind: 'balcony', areaM2: outdoor.areaCm2 / 10000, minX: s.minX, minY: s.minY, maxX: s.maxX, maxY: s.maxY },
+    ]
+    const set = product(77, 'sofa', 244, 155, 74)
+    const items = placementsToItems(planFurniture(layout, rooms, walls, [door], catalog, { balconySet: set }, { fittings: false }))
+    expect(items.some((i) => i.fixture === 'balcony_curb' || i.fixture === 'balcony_floor')).toBe(false)
+    expect(items.filter((i) => !i.fixture).map((i) => i.productId)).toEqual([77]) // the owned set is still placed
+  })
+
   it('does not turn an outside notch without a door into a balcony', () => {
     const room = rectWalls(0, 0, 600, 400)
     const notch = [wall(600, 100, 900, 100), wall(600, 300, 900, 300)]
     const layout = detectRooms([...room, ...notch], [])!
     expect(layout.rooms.some((r) => r.outdoor)).toBe(false)
+  })
+})
+
+describe('small en-suite bathroom', () => {
+  it('still gets a shower, a toilet and a vanity in a 1.75 x 1.9 m room with a door in its side', () => {
+    const w = rectWalls(0, 0, 185, 200)
+    const door: Opening = { id: 'd', wallId: w[1].id, kind: 'door', offsetCm: 55, widthCm: 75, heightCm: 205, sillCm: 0 }
+    const layout = detectRooms(w, [door])!
+    const s = roomStats(layout, w, [door])[layout.rooms[0].id]
+    const rooms: FurnishRoom[] = [
+      { id: layout.rooms[0].id, kind: 'bathroom', areaM2: layout.rooms[0].areaCm2 / 10000, minX: s.minX, minY: s.minY, maxX: s.maxX, maxY: s.maxY },
+    ]
+    const items = placementsToItems(planFurniture(layout, rooms, w, [door], catalog))
+    const kinds = items.map((i) => i.fixture)
+    expect(kinds).toContain('shower')
+    expect(kinds).toContain('toilet')
+    expect(kinds).toContain('sink')
   })
 })
 
@@ -133,6 +188,21 @@ describe('auto-furnish', () => {
     expect(cats.filter((c) => c === 'storage').length).toBe(2)
   })
 
+  it('puts the already-bought bed in the main bedroom instead of a catalog suggestion', () => {
+    const bought = product(99, 'bed', 180, 215, 105)
+    const mine = placementsToItems(planFurniture(layout, rooms, walls, [door], catalog, { masterBed: bought }))
+    const beds = mine.filter((i) => i.category === 'bed')
+    expect(beds.map((b) => b.productId)).toEqual([99])
+  })
+
+  it('falls back to a catalog bed when the bought one cannot fit the main bedroom', () => {
+    const huge = product(98, 'bed', 600, 600, 105)
+    const mine = placementsToItems(planFurniture(layout, rooms, walls, [door], catalog, { masterBed: huge }))
+    const beds = mine.filter((i) => i.category === 'bed')
+    expect(beds).toHaveLength(1)
+    expect(beds[0].productId).not.toBe(98)
+  })
+
   it('puts bathroom fixtures in the bathroom, flagged as preview-only with no price', () => {
     const fixtures = items.filter((i) => i.fixture)
     const kinds = fixtures.map((f) => f.fixture)
@@ -147,8 +217,10 @@ describe('auto-furnish', () => {
     const polys = items.map((i) => itemCorners(i))
     items.forEach((it, i) => {
       for (const ws of shapes) expect(overlaps(polys[i], ws), `${it.title} overlaps a wall`).toBe(false)
-      for (let j = i + 1; j < items.length; j++)
+      for (let j = i + 1; j < items.length; j++) {
+        if ((it.elevationCm ?? 0) > 0 || (items[j].elevationCm ?? 0) > 0) continue // hung on a wall or stacked (dryer on the washer)
         expect(overlaps(polys[i], polys[j]), `${it.title} overlaps ${items[j].title}`).toBe(false)
+      }
     })
   })
 

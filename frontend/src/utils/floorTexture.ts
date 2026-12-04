@@ -2,6 +2,7 @@
 // floor material. Shared by the 2D editor (as an <image>) and the 3D viewer (as a map).
 import type { FloorMaterialId, Opening, RoomKind, RoomStyle, Wall } from '../types'
 import { autoMaterial, materialInfo, patternTile } from './floorMaterials'
+import { kindFromName } from './roomKinds'
 import { boxPass, detectRooms, styleIndexForRoom } from './rooms'
 import type { RoomInfo, RoomLayout } from './rooms'
 
@@ -51,7 +52,7 @@ function build(walls: Wall[], styles: RoomStyle[], openings: Opening[]): FloorRe
     return {
       room,
       material: st?.material ?? autoMaterial(room.areaCm2),
-      kind: st?.kind,
+      kind: st?.kind ?? kindFromName(st?.name),
       name: st?.name?.trim() || `חדר ${room.id + 1}`,
       areaM2: room.areaCm2 / 10000,
       styleIndex: si,

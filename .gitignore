@@ -28,3 +28,9 @@ backend/*.bak*
 backend/storage/logs/
 backend/storage/crawl_cache/
 backend/storage/thumbs/
+
+# personal project snapshots (contain the apartment layout)
+backend/storage/backups/
+
+# this household's own belongings and apartment fittings (see frontend/src/household.example.ts)
+frontend/src/household.local.ts
