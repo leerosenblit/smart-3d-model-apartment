@@ -78,6 +78,9 @@ Every result is editable (click a room to change its type, name or floor; drag f
 
 ## Rooms and floors
 
+**Room dividers (┆ קו חלוקה).** Open-plan spaces (kitchen + living room + hallway) have no wall between them, so they used to come out as one big room — one name, one floor, and the auto-furnisher skipped it when it was typed as a kitchen or hallway. Draw a divider with the **┆ קו חלוקה** tool (same clicks as walls), or select an existing wall and press **┆ הפוך לקו חלוקה**. A divider is a wall with `virtual: true`: it splits rooms exactly like a wall for naming, floors and auto-furnishing, but it is drawn dashed in 2D, is not built in 3D, does not block walk mode, is ignored by clearance labels and furniture snapping, and cannot hold doors or windows. A divider that stops short of a wall is sealed like a door gap.
+
+
 Rooms are **derived from the walls** (`frontend/src/utils/rooms.ts`), never stored: wall footprints are rasterised, the outside is flood-filled using a heavily gap-closed copy (so a few missed wall segments do not make rooms leak outside), cells enclosed on all four sides are rescued as indoors, and each enclosed region becomes a room with an area. An open-air area walled on three sides behind a wide door or window is a **balcony** (tile floor, glass railing that is solid in walk mode, outdoor furniture). Each room gets a procedural floor (parquet oak/walnut, tiles, concrete, carpet; `floorMaterials.ts`) painted into one canvas texture shared by the 2D editor and the 3D viewer. Click a room to change its type, name or floor; choices are saved with the project (`roomStyles`). Walls get baseboards in 3D. Bathrooms and the laundry room get built-in **preview-only fixtures** (tub or shower, toilet, vanity sink, washing machine): not products, no price, never in the budget or shopping list. Furniture placement checks the exact wall shapes, so nothing ends up inside a wall.
 
 ## Household profile (optional, local only)

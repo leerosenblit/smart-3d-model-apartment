@@ -15,6 +15,7 @@ import {
   roundTo,
   sceneBounds,
   snapItemToWalls,
+  solidWalls,
   snapToEndpoints,
   snapWallPoint,
   type WallSnap,
@@ -34,6 +35,7 @@ import { Toolbar2D } from './Toolbar2D'
 
 const GRID_STEP = 5
 const BRAND = '#2f7de1'
+const DIVIDER_THICKNESS_CM = 6 // only the room detection and the click target use it; nothing is built
 
 interface View {
   x: number // plan cm at the left edge
@@ -190,6 +192,7 @@ export function Editor2D() {
   const gridSnap = useAppStore((s) => s.gridSnap)
   const showFloors = useAppStore((s) => s.showFloors)
   const floor = useFloor()
+  const drawing = tool === 'wall' || tool === 'divider' // both draw wall chains; 'divider' makes virtual ones
 
   const [chain, setChain] = useState<{ start: Point; last: Point; count: number } | null>(null)
   const [cursor, setCursor] = useState<Point | null>(null)
@@ -298,7 +301,7 @@ export function Editor2D() {
     const down = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return
       const tr = typedRef.current
-      if (useAppStore.getState().tool === 'wall' && tr.chain && !e.ctrlKey && !e.metaKey) {
+      if (['wall', 'divider'].includes(useAppStore.getState().tool) && tr.chain && !e.ctrlKey && !e.metaKey) {
         // typed wall length: digits, Backspace, Enter; consumed here so Backspace does not delete the selection
         let used = true
         if (/^[0-9.]$/.test(e.key)) setTypedLen((t) => (t + e.key).slice(0, 7))
@@ -335,7 +338,7 @@ export function Editor2D() {
   }, [finishChain])
 
   useEffect(() => {
-    if (tool !== 'wall') setChain(null)
+    setChain(null) // a new tool (or wall <-> divider) starts a fresh chain
     if (tool !== 'ruler') setRuler([])
     if (tool !== 'calibrate') {
       setCalPts([])
@@ -379,9 +382,10 @@ export function Editor2D() {
       return
     }
     if (dist(p, chain.last) < 1) return
+    const seg = { x1: chain.last.x, y1: chain.last.y, x2: p.x, y2: p.y }
+    if (st.tool === 'divider') st.addWalls([{ ...seg, thicknessCm: DIVIDER_THICKNESS_CM, virtual: true }])
     // continuing an existing wall in a straight line takes its thickness, so there is no step between them
-    const t = continuedWallThickness(chain.last, p, st.walls, thickness)
-    st.addWalls([{ x1: chain.last.x, y1: chain.last.y, x2: p.x, y2: p.y, thicknessCm: t }])
+    else st.addWalls([{ ...seg, thicknessCm: continuedWallThickness(chain.last, p, st.walls, thickness) }])
     if (chain.count >= 1 && dist(p, chain.start) < 1) setChain(null) // closed loop
     else setChain({ ...chain, last: p, count: chain.count + 1 })
   }
@@ -420,7 +424,7 @@ export function Editor2D() {
       return
     }
     if (e.button === 2) {
-      if (tool === 'wall') finishChain()
+      if (drawing) finishChain()
       return
     }
     if (e.button !== 0) return
@@ -429,12 +433,13 @@ export function Editor2D() {
       case 'select':
         startPan() // click without moving → deselect (see pointerup)
         break
-      case 'wall': {
+      case 'wall':
+      case 'divider': {
         commitWallTo(typedEnd() ?? snapWall(raw, chain?.last, e.altKey).point)
         break
       }
       case 'opening': {
-        const hit = nearestWall(raw, walls, 30 / viewRef.current.k)
+        const hit = nearestWall(raw, solidWalls(walls), 30 / viewRef.current.k)
         if (hit) {
           const def = OPENING_DEFAULTS[openingKind]
           const len = wallLength(hit.wall)
@@ -522,14 +527,14 @@ export function Editor2D() {
       return
     }
     // hover feedback
-    if (tool === 'wall') {
+    if (drawing) {
       const sn = snapWall(raw, chain?.last, e.altKey)
       setWallSnap(sn)
       setCursor(sn.point)
     }
     else if (tool === 'ruler') setCursor(raw)
     else if (tool === 'opening') {
-      const hit = nearestWall(raw, walls, 30 / viewRef.current.k)
+      const hit = nearestWall(raw, solidWalls(walls), 30 / viewRef.current.k)
       if (hit) {
         const def = OPENING_DEFAULTS[openingKind]
         const len = wallLength(hit.wall)
@@ -680,7 +685,7 @@ export function Editor2D() {
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onDoubleClick={() => tool === 'wall' && finishChain()}
+          onDoubleClick={() => drawing && finishChain()}
           onContextMenu={(e) => e.preventDefault()}
           data-testid="editor2d-svg"
         >
@@ -748,6 +753,37 @@ export function Editor2D() {
               const pts = wallCorners(w)
                 .map((p) => `${p.x},${p.y}`)
                 .join(' ')
+              const select = (e: React.PointerEvent) => {
+                if (!interactive || e.button !== 0 || spaceDown) return
+                e.stopPropagation()
+                useAppStore.getState().setSelected({ type: 'wall', id: w.id })
+              }
+              if (w.virtual) {
+                // room divider: dashed line over a transparent hit area (not a physical wall)
+                return (
+                  <g key={w.id} data-testid="divider">
+                    <polygon
+                      points={pts}
+                      fill={isSel ? BRAND : '#fff'}
+                      fillOpacity={isSel ? 0.25 : 0.01}
+                      stroke="none"
+                      style={{ pointerEvents: interactive ? 'all' : 'none', cursor: 'pointer' }}
+                      onPointerDown={select}
+                    />
+                    <line
+                      x1={w.x1}
+                      y1={w.y1}
+                      x2={w.x2}
+                      y2={w.y2}
+                      stroke={isSel ? BRAND : '#64748b'}
+                      strokeWidth={2}
+                      strokeDasharray="8 6"
+                      vectorEffect="non-scaling-stroke"
+                      pointerEvents="none"
+                    />
+                  </g>
+                )
+              }
               return (
                 <polygon
                   key={w.id}
@@ -757,11 +793,7 @@ export function Editor2D() {
                   strokeWidth={1}
                   vectorEffect="non-scaling-stroke"
                   style={{ pointerEvents: interactive ? 'all' : 'none', cursor: 'pointer' }}
-                  onPointerDown={(e) => {
-                    if (!interactive || e.button !== 0 || spaceDown) return
-                    e.stopPropagation()
-                    useAppStore.getState().setSelected({ type: 'wall', id: w.id })
-                  }}
+                  onPointerDown={select}
                 />
               )
             })}
@@ -865,7 +897,7 @@ export function Editor2D() {
             {/* wall length labels */}
             {walls.map((w) => {
               const len = wallLength(w)
-              if (len < 1) return null
+              if (len < 1 || w.virtual) return null
               const mx = (w.x1 + w.x2) / 2
               const my = (w.y1 + w.y2) / 2
               const d = wallDir(w)
@@ -1002,13 +1034,24 @@ export function Editor2D() {
             ))}
 
             {/* wall preview */}
-            {tool === 'wall' && chain && cursor && (() => {
+            {drawing && chain && cursor && (() => {
               const end = typedEnd() ?? cursor
               const t = continuedWallThickness(chain.last, end, walls, thickness)
               return (
               <g pointerEvents="none">
-                <line x1={chain.last.x} y1={chain.last.y} x2={end.x} y2={end.y} stroke={BRAND} strokeWidth={t} strokeOpacity={0.35} strokeLinecap="butt" />
-                <line x1={chain.last.x} y1={chain.last.y} x2={end.x} y2={end.y} stroke={BRAND} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                {tool === 'wall' && (
+                  <line x1={chain.last.x} y1={chain.last.y} x2={end.x} y2={end.y} stroke={BRAND} strokeWidth={t} strokeOpacity={0.35} strokeLinecap="butt" />
+                )}
+                <line
+                  x1={chain.last.x}
+                  y1={chain.last.y}
+                  x2={end.x}
+                  y2={end.y}
+                  stroke={BRAND}
+                  strokeWidth={tool === 'divider' ? 2 : 1.5}
+                  strokeDasharray={tool === 'divider' ? '8 6' : undefined}
+                  vectorEffect="non-scaling-stroke"
+                />
                 <text
                   x={(chain.last.x + end.x) / 2}
                   y={(chain.last.y + end.y) / 2 - px(10)}
@@ -1025,14 +1068,14 @@ export function Editor2D() {
               </g>
               )
             })()}
-            {(tool === 'wall' || drag.current?.kind === 'wallEnd') && wallSnap && (
+            {(drawing || drag.current?.kind === 'wallEnd') && wallSnap && (
               <g pointerEvents="none">
                 {wallSnap.guides.map((g, i) => (
                   <line key={i} x1={g.a.x} y1={g.a.y} x2={g.b.x} y2={g.b.y} stroke="#f97316" strokeWidth={1} strokeDasharray="5 4" vectorEffect="non-scaling-stroke" />
                 ))}
               </g>
             )}
-            {tool === 'wall' && cursor && <SnapMarker p={cursor} kind={wallSnap?.kind ?? 'free'} r={px(6)} />}
+            {drawing && cursor && <SnapMarker p={cursor} kind={wallSnap?.kind ?? 'free'} r={px(6)} />}
 
             {/* end handles of the selected wall: drag to stretch / straighten it; joined walls follow */}
             {interactive && sel?.type === 'wall' && (() => {
@@ -1105,6 +1148,10 @@ export function Editor2D() {
                 ? `אורך ${typedLen} ס"מ · Enter לבנייה · Esc לביטול`
                 : 'לחצו להמשך · הקלידו אורך + Enter לקיר מדויק · קליק ימני/Enter לסיום · Alt: ללא הצמדה'
               : 'לחצו להתחלת קיר · נצמד לפינות ולמרכז של קירות קיימים')}
+          {tool === 'divider' &&
+            (chain
+              ? 'לחצו להמשך · קליק ימני/Enter לסיום · Alt: ללא הצמדה'
+              : 'קו חלוקה: מפריד בין חדרים בלי קיר בפועל (מטבח/סלון/מסדרון) · לחצו על קיר להתחלה')}
           {tool === 'opening' && `לחצו על קיר להוספת ${openingKind === 'door' ? 'דלת' : openingKind === 'passage' ? 'שבירת קיר (פתח מהרצפה עד התקרה) · את הרוחב משנים בחלונית למטה' : 'חלון'}`}
           {tool === 'ruler' && 'לחצו על שתי נקודות למדידה'}
           {tool === 'calibrate' && (calPts.length < 2 ? `סמנו נקודה ${calPts.length + 1} מתוך 2 על התוכנית` : 'הזינו את האורך הידוע')}

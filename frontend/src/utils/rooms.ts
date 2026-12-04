@@ -34,6 +34,7 @@ const MIN_ROOM_CM2 = 8000 // 0.8 m²: ignore slivers between walls
 const MAX_CELLS = 1_200_000
 const CLOSE_RADIUS_CM = 20 // closes wall gaps up to ~40 cm so slightly-open rooms still count as rooms
 const ENVELOPE_RADIUS_CM = 150 // for deciding what is OUTSIDE the building: seals missed-wall gaps up to ~3 m
+const VIRTUAL_MIN_RASTER_CM = 10 // virtual dividers are drawn as lines; rasterise them at least this thick
 const DOOR_SEAL_CM = 130 // free wall ends facing another wall within this distance get a virtual closing segment
 
 export function boxPass(src: Uint8Array, w: number, h: number, r: number, horizontal: boolean, dilate: boolean): Uint8Array {
@@ -103,10 +104,14 @@ export function detectRooms(walls: Wall[], openings: Opening[] = []): RoomLayout
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  const polys = walls.map(wallCorners)
+  // virtual room dividers split rooms like real walls; give hairline ones enough body to rasterise
+  const rasterWalls = walls.map((w) =>
+    w.virtual && w.thicknessCm < VIRTUAL_MIN_RASTER_CM ? { ...w, thicknessCm: VIRTUAL_MIN_RASTER_CM } : w,
+  )
+  const polys = rasterWalls.map(wallCorners)
   // Doors and window gaps that were not bridged into a single wall: a free wall end that looks straight
   // at another wall within door distance is closed with a virtual segment, so doors separate rooms.
-  walls.forEach((a, ai) => {
+  rasterWalls.forEach((a, ai) => {
     const len = wallLength(a)
     if (len < 1) return
     const u = wallDir(a)

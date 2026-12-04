@@ -64,6 +64,12 @@ export interface Wall {
   x2: number
   y2: number
   thicknessCm: number
+  /**
+   * Room divider without a physical wall (open-plan kitchen / living / hallway): it splits rooms for
+   * naming, floors and auto-furnishing, but is not built in 3D, does not block walking or furniture
+   * snapping, and cannot hold openings.
+   */
+  virtual?: boolean
 }
 
 /** passage = a broken-through stretch of wall: floor to ceiling, no door, no frame */
@@ -186,7 +192,7 @@ export interface FloorplanUploadResult {
   height_px: number
 }
 
-export type Tool = 'select' | 'calibrate' | 'wall' | 'opening' | 'ruler'
+export type Tool = 'select' | 'calibrate' | 'wall' | 'divider' | 'opening' | 'ruler'
 export type ViewMode = '2d' | 'split' | '3d'
 /** For type 'room' the id is `${x}:${y}` — a plan point inside the room */
 export type Selection = { type: 'wall' | 'opening' | 'item' | 'room'; id: string } | null

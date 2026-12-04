@@ -9,6 +9,12 @@ const TOOLS: { id: Tool; label: string; icon: string; hint: string }[] = [
   { id: 'select', label: 'בחירה', icon: '↖', hint: 'בחירה והזזה' },
   { id: 'calibrate', label: 'כיול קנה מידה', icon: '📐', hint: 'לחצו על שתי נקודות וציינו אורך ידוע' },
   { id: 'wall', label: 'קירות', icon: '▭', hint: 'לחיצה לציור קיר · Enter/Esc/דאבל-קליק לסיום' },
+  {
+    id: 'divider',
+    label: 'קו חלוקה',
+    icon: '┆',
+    hint: 'מפריד בין חדרים בלי קיר בפועל (למשל מטבח פתוח / סלון / מסדרון): משפיע על שמות, ריצוף וריהוט, לא נבנה בתלת־ממד',
+  },
   { id: 'opening', label: 'פתחים', icon: '🚪', hint: 'לחצו על קיר להוספת דלת/חלון' },
   { id: 'ruler', label: 'סרגל', icon: '📏', hint: 'מדידת מרחק חופשי בס"מ' },
 ]
@@ -75,6 +81,12 @@ export function Toolbar2D({ onFit }: { onFit: () => void }) {
           </button>
         ))}
       </div>
+
+      {tool === 'divider' && (
+        <label className="flex items-center gap-1">
+          <input type="checkbox" checked={ortho} onChange={(e) => setOrtho(e.target.checked)} /> זווית ישרה 90°
+        </label>
+      )}
 
       {tool === 'wall' && (
         <div className="flex items-center gap-2">

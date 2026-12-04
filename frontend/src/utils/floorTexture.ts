@@ -31,7 +31,7 @@ let cache: { key: string; value: FloorResult | null } | null = null
 
 export function computeFloor(walls: Wall[], styles: RoomStyle[], openings: Opening[] = []): FloorResult | null {
   const key = JSON.stringify([
-    walls.map((w) => [w.id, w.x1, w.y1, w.x2, w.y2, w.thicknessCm]),
+    walls.map((w) => [w.id, w.x1, w.y1, w.x2, w.y2, w.thicknessCm, !!w.virtual]),
     openings.map((o) => [o.wallId, o.kind, o.offsetCm, o.widthCm]),
     styles,
   ])

@@ -376,7 +376,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       walls: s.walls.map((w) => (w.id === id ? { ...w, ...patch } : w)),
       // keep openings inside the (possibly shortened) wall
-      openings: s.openings.map((o) => {
+      // a virtual divider holds no doors/windows
+      openings: (patch.virtual ? s.openings.filter((o) => o.wallId !== id) : s.openings).map((o) => {
         if (o.wallId !== id) return o
         const w = s.walls.find((x) => x.id === id)
         if (!w) return o

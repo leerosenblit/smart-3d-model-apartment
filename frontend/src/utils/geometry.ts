@@ -25,6 +25,11 @@ export function projectOnSegment(p: Point, a: Point, b: Point): { t: number; poi
   return { t, point, distance: dist(p, point) }
 }
 
+/** Walls that physically exist (virtual room dividers excluded). */
+export function solidWalls(walls: Wall[]): Wall[] {
+  return walls.some((w) => w.virtual) ? walls.filter((w) => !w.virtual) : walls
+}
+
 export function nearestWall(
   p: Point,
   walls: Wall[],
@@ -304,7 +309,7 @@ export function computeClearances(item: PlacedItem, scene: Pick<SceneState, 'wal
     { side: 'front', dir: uz, half: item.depthCm / 2 },
   ]
   const obstacles: { poly: Point[]; target: 'wall' | 'item' }[] = [
-    ...scene.walls.map((w) => ({ poly: wallCorners(w), target: 'wall' as const })),
+    ...solidWalls(scene.walls).map((w) => ({ poly: wallCorners(w), target: 'wall' as const })),
     ...scene.placedItems.filter((o) => o.id !== item.id).map((o) => ({ poly: itemCorners(o), target: 'item' as const })),
   ]
   const out: Clearance[] = []
@@ -343,7 +348,7 @@ export function snapItemToWalls(
   const corners = itemCorners(item)
   const c = { x: item.xCm, y: item.zCm }
   let best: { shift: Point; mag: number } | null = null
-  for (const w of walls) {
+  for (const w of solidWalls(walls)) {
     const len = wallLength(w)
     if (len < 1) continue
     const u = wallDir(w)
@@ -510,7 +515,7 @@ export function buildWalkColliders(
   scene: Pick<SceneState, 'walls' | 'openings' | 'placedItems'>,
 ): Point[][] {
   const polys: Point[][] = []
-  for (const w of scene.walls) {
+  for (const w of solidWalls(scene.walls)) {
     const len = wallLength(w)
     if (len < 1) continue
     const u = wallDir(w)
