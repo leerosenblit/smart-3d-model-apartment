@@ -140,7 +140,20 @@ export interface PlacedItem {
   imageUrl: string
 }
 
-export type FloorMaterialId = 'oak' | 'walnut' | 'tile_white' | 'tile_beige' | 'tile_greige' | 'moroccan' | 'concrete' | 'carpet'
+export type FloorMaterialId =
+  | 'oak'
+  | 'walnut'
+  | 'herringbone'
+  | 'tile_white'
+  | 'tile_beige'
+  | 'tile_greige'
+  | 'moroccan'
+  | 'porcelain_gray'
+  | 'marble'
+  | 'wood_porcelain'
+  | 'terrazzo'
+  | 'concrete'
+  | 'carpet'
 
 export type RoomKind =
   | 'bedroom' | 'master' | 'kids' | 'office' | 'guest' | 'living' | 'dining' | 'kitchen'
