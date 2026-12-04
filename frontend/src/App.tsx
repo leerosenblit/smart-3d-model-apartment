@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Sidebar } from './components/catalog/Sidebar'
 import { Editor2D } from './components/editor2d/Editor2D'
 import { SelectionPanel } from './components/layout/SelectionPanel'
@@ -28,7 +28,64 @@ function useFloorplanSize() {
   }, [url, size])
 }
 
-function useShortcuts() {
+const SIDEBAR_KEY = 'roomcraft.sidebarOpen'
+
+/** The catalog / budget sidebar can be hidden to give the apartment the whole width; the choice is remembered. */
+function useSidebarOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== '0'
+    } catch {
+      return true
+    }
+  })
+  const set = (v: boolean) => {
+    setOpen(v)
+    try {
+      localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0')
+    } catch {
+      /* private mode: the choice just is not remembered */
+    }
+  }
+  return [open, set]
+}
+
+/**
+ * Full-screen view of the apartment: the top bar and the sidebar disappear so the workspace fills the window, and the
+ * browser itself goes full screen too when it allows it (Esc leaves both). Works without the browser API as well.
+ */
+function useFullscreen(root: React.RefObject<HTMLElement | null>) {
+  const [active, setActive] = useState(false)
+  const viaBrowser = useRef(false)
+  useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement && viaBrowser.current) {
+        viaBrowser.current = false
+        setActive(false)
+      }
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+  const toggle = () => {
+    if (active) {
+      setActive(false)
+      if (document.fullscreenElement) {
+        viaBrowser.current = false
+        void document.exitFullscreen()
+      }
+      return
+    }
+    setActive(true)
+    void root.current
+      ?.requestFullscreen?.()
+      .then(() => (viaBrowser.current = true))
+      .catch(() => undefined) // the page-level full view stays even if the browser refuses
+  }
+  return { active, toggle }
+}
+
+function useShortcuts(toggleFullscreen: () => void, exitFull?: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return
@@ -49,15 +106,18 @@ function useShortcuts() {
           e.preventDefault()
           st.deleteSelected()
         }
+      } else if (!mod && e.key.toLowerCase() === 'f') {
+        toggleFullscreen()
       } else if (!mod && e.key.toLowerCase() === 'r') {
         if (st.selected?.type === 'item') st.rotateItem90(st.selected.id)
       } else if (e.key === 'Escape') {
         st.setSelected(null)
+        if (exitFull) exitFull()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [toggleFullscreen, exitFull])
 }
 
 export default function App() {
@@ -66,17 +126,20 @@ export default function App() {
   useModelOrchestrator()
   useAutoSave()
   useFloorplanSize()
-  useShortcuts()
+  const root = useRef<HTMLDivElement>(null)
+  const fullscreen = useFullscreen(root)
+  const [sidebarOpen, setSidebarOpen] = useSidebarOpen()
+  useShortcuts(fullscreen.toggle, fullscreen.active ? fullscreen.toggle : undefined)
 
   const show2d = viewMode === '2d' || viewMode === 'split'
   const show3d = viewMode === '3d' || viewMode === 'split'
 
   return (
-    <div className="flex h-full flex-col" dir="rtl">
-      <TopBar />
+    <div ref={root} className="flex h-full flex-col bg-white" dir="rtl">
+      {!fullscreen.active && <TopBar />}
       <div className="flex min-h-0 flex-1">
-        <Sidebar />
-        <main className="relative flex min-w-0 flex-1" data-testid="workspace">
+        {sidebarOpen && !fullscreen.active && <Sidebar />}
+        <main className="relative flex min-w-0 flex-1 bg-white" data-testid="workspace">
           {show2d && (
             <section className={`min-w-0 ${show3d ? 'w-1/2 border-e border-slate-300' : 'w-full'}`}>
               <Editor2D />
@@ -109,6 +172,28 @@ export default function App() {
               ▤ תוכנית
             </button>
           )}
+          <div className="absolute end-2 top-1/2 z-30 flex -translate-y-1/2 flex-col gap-1" data-testid="workspace-controls">
+            {!fullscreen.active && (
+              <button
+                className="btn h-8 w-8 justify-center px-0 text-base shadow-md"
+                onClick={() => setSidebarOpen(!sidebarOpen)}
+                title={sidebarOpen ? 'הסתר את תפריט הקטלוג' : 'הצג את תפריט הקטלוג'}
+                aria-label={sidebarOpen ? 'הסתר את תפריט הקטלוג' : 'הצג את תפריט הקטלוג'}
+                data-testid="toggle-catalog"
+              >
+                {sidebarOpen ? '⇥' : '☰'}
+              </button>
+            )}
+            <button
+              className={`btn h-8 justify-center text-base shadow-md ${fullscreen.active ? 'px-3' : 'w-8 px-0'}`}
+              onClick={fullscreen.toggle}
+              title={fullscreen.active ? 'יציאה ממסך מלא (Esc)' : 'מסך מלא (F)'}
+              aria-label={fullscreen.active ? 'יציאה ממסך מלא' : 'מסך מלא'}
+              data-testid="toggle-fullscreen"
+            >
+              {fullscreen.active ? '🗗 יציאה' : '⛶'}
+            </button>
+          </div>
           <SelectionPanel />
         </main>
       </div>
