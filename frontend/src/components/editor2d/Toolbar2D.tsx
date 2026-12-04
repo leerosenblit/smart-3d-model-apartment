@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
-import type { Tool } from '../../types'
+import type { FixtureKind, Tool } from '../../types'
+import { FIXTURES } from '../../utils/autoFurnish'
+import { KITCHEN_PIECES } from '../../utils/kitchenPieces'
 import { autoDetectWalls } from '../../utils/autoDetect'
 import { regenerateModel } from '../../hooks/useModelGeneration'
 import { furnishApartment } from '../../utils/furnishApartment'
@@ -20,7 +22,13 @@ const TOOLS: { id: Tool; label: string; icon: string; hint: string }[] = [
   { id: 'ruler', label: 'סרגל', icon: '📏', hint: 'מדידת מרחק חופשי בס"מ' },
 ]
 
-export function Toolbar2D({ onFit }: { onFit: () => void }) {
+export function Toolbar2D({
+  onFit,
+  onAddKitchenPiece,
+}: {
+  onFit: () => void
+  onAddKitchenPiece: (kind: FixtureKind, elevationCm: number) => void
+}) {
   const tool = useAppStore((s) => s.tool)
   const setTool = useAppStore((s) => s.setTool)
   const openingKind = useAppStore((s) => s.openingKind)
@@ -49,6 +57,7 @@ export function Toolbar2D({ onFit }: { onFit: () => void }) {
   const setVisible = useAppStore((s) => s.setFloorplanVisible)
   const toast = useAppStore((s) => s.toast)
   const [detecting, setDetecting] = useState(false)
+  const [kitchenOpen, setKitchenOpen] = useState(false)
 
   const detectWalls = async () => {
     const st = useAppStore.getState()
@@ -83,6 +92,38 @@ export function Toolbar2D({ onFit }: { onFit: () => void }) {
             <span>{t.label}</span>
           </button>
         ))}
+      </div>
+
+      <div className="relative">
+        <button
+          className={`btn ${kitchenOpen ? 'btn-active' : ''}`}
+          title="יחידות מטבח (ארונות, משטח, כיור, מדיח, עמוד תנור, ארון עליון, חיפוי) — תצוגה בלבד, לא בתקציב"
+          onClick={() => setKitchenOpen((v) => !v)}
+          data-testid="kitchen-menu"
+        >
+          🍳 מטבח ▾
+        </button>
+        {kitchenOpen && (
+          <div className="absolute start-0 top-full z-30 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg" onMouseLeave={() => setKitchenOpen(false)}>
+            {KITCHEN_PIECES.map((p) => (
+              <button
+                key={p.kind}
+                className="block w-full rounded px-2 py-1.5 text-start hover:bg-slate-50"
+                onClick={() => {
+                  onAddKitchenPiece(p.kind, p.elevationCm)
+                  setKitchenOpen(false)
+                }}
+                data-testid={`add-${p.kind}`}
+              >
+                {FIXTURES[p.kind].title}
+                <span className="ltr ms-1 text-[10px] text-slate-400">
+                  {FIXTURES[p.kind].w}×{FIXTURES[p.kind].d}
+                </span>
+              </button>
+            ))}
+            <div className="px-2 pb-1 pt-1.5 text-[10px] text-slate-500">נוסף במרכז התצוגה · גררו למקום, סובבו ושנו מידות בפאנל</div>
+          </div>
+        )}
       </div>
 
       {tool === 'column' && (

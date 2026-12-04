@@ -672,7 +672,15 @@ export function Editor2D() {
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="editor2d">
-      <Toolbar2D onFit={fit} />
+      <Toolbar2D
+        onFit={fit}
+        onAddKitchenPiece={(kind, elevationCm) => {
+          // new pieces appear in the middle of the current view; drag them into place from there
+          const v = viewRef.current
+          useAppStore.getState().addFixture(kind, v.x + size.w / 2 / v.k, v.y + size.h / 2 / v.k, elevationCm)
+          useAppStore.getState().setTool('select')
+        }}
+      />
       <div
         ref={wrapRef}
         className={`relative min-h-0 flex-1 overflow-hidden bg-[#f8fafc] ${dropActive ? 'ring-4 ring-inset ring-brand-500/50' : ''}`}

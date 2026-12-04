@@ -152,6 +152,13 @@ export function SelectionPanel() {
                 data-testid="angle-slider"
               />
             </div>
+            {item.fixture && (
+              <>
+                <Num label='רוחב (ס"מ)' value={item.widthCm} min={5} onChange={(v) => st().updateItem(item.id, { widthCm: Math.max(5, v) }, `w:${item.id}`)} testId="fixture-width" />
+                <Num label='עומק (ס"מ)' value={item.depthCm} min={1} onChange={(v) => st().updateItem(item.id, { depthCm: Math.max(1, v) }, `d:${item.id}`)} testId="fixture-depth" />
+                <Num label='גובה (ס"מ)' value={item.heightCm} min={1} onChange={(v) => st().updateItem(item.id, { heightCm: Math.max(1, v) }, `h:${item.id}`)} testId="fixture-height" />
+              </>
+            )}
             <Num label='X (ס"מ)' value={item.xCm} onChange={(v) => st().updateItem(item.id, { xCm: v }, `x:${item.id}`)} />
             <Num label='Z (ס"מ)' value={item.zCm} onChange={(v) => st().updateItem(item.id, { zCm: v }, `z:${item.id}`)} />
             <Num

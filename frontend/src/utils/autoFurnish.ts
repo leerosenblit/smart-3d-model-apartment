@@ -1519,6 +1519,8 @@ export function planFurniture(
     if (living) entrance = { roomId: living.id, x: living.minX, y: living.maxY }
   }
   const order = [...rooms].sort((a, b) => b.areaM2 - a.areaM2)
+  // open-plan flats: no separate kitchen room -> the largest living room gets the fitted kitchen
+  const openPlanKitchen = rooms.some((r) => r.kind === 'kitchen') ? undefined : order.find((r) => r.kind === 'living' && r.areaM2 >= 20)
   const westHall = rooms.filter((r) => r.kind === 'hallway').sort((a, b) => a.minX - b.minX)[0]?.id
   for (const info of order) {
     const room = new Room(layout, info, wallPolys)
@@ -1529,6 +1531,7 @@ export function planFurniture(
     if (isEntrance) furnishEntrance(room, owned, entrance!)
     switch (info.kind) {
       case 'living':
+        if (info === openPlanKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
         furnishLiving(room, catalog, variant, owned)
         break
       case 'bedroom':
@@ -1577,8 +1580,9 @@ export function planFurniture(
       out.push({
         product: p.product,
         fixture: p.fixture,
-        xCm: Math.round(p.xCm),
-        zCm: Math.round(p.zCm),
+        // fitted modules sit edge to edge with odd widths (45, 57 cm): whole-cm rounding would overlap them by 0.5 cm
+        xCm: p.fixture ? Math.round(p.xCm * 2) / 2 : Math.round(p.xCm),
+        zCm: p.fixture ? Math.round(p.zCm * 2) / 2 : Math.round(p.zCm),
         rotationDeg: p.rotationDeg,
         elevationCm: p.elevationCm,
         tint: p.tint,
