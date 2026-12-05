@@ -41,9 +41,27 @@ describe('kitchen pieces menu', () => {
       const it = fixtureItem(p.kind, 100.4, 200.6, p.elevationCm)
       expect(it.fixture).toBe(p.kind)
       expect(it.priceIls).toBe(0)
-      expect(it.auto).toBeUndefined() // user-placed: kept when auto-furnish rebuilds
+      expect(it.auto).toBe(false) // user-placed: kept when auto-furnish rebuilds
       expect([it.xCm, it.zCm]).toEqual([100, 201])
     }
     expect(KITCHEN_PIECES.find((p) => p.kind === 'kitchen_upper')!.elevationCm).toBeGreaterThanOrEqual(140)
+  })
+})
+
+describe('hand-fitted kitchens', () => {
+  it('a kitchen module placed by the user stops the auto kitchen and is kept on re-furnish', async () => {
+    const { keptOnReplace } = await import('../store/useAppStore')
+    const walls = box(800, 450)
+    const layout = detectRooms(walls)!
+    const stats = roomStats(layout, walls, [])
+    const rooms: FurnishRoom[] = layout.rooms.map((r) => {
+      const st = stats[r.id]
+      return { id: r.id, kind: 'living', areaM2: r.areaCm2 / 1e4, minX: st.minX, minY: st.minY, maxX: st.maxX, maxY: st.maxY }
+    })
+    const mine = { ...fixtureItem('kitchen_sink', 700, 400), rotationDeg: 180 }
+    const planned = planFurniture(layout, rooms, walls, [], {}, {}, { fittings: false, keep: [mine] })
+    expect(planned.some((p) => isKitchen(p.fixture?.kind))).toBe(false)
+    expect(keptOnReplace(mine)).toBe(true)
+    expect(keptOnReplace({ ...mine, auto: undefined })).toBe(false) // legacy fixtures are rebuilt
   })
 })

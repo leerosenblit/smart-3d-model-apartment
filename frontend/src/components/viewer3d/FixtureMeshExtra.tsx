@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
-import type { FixtureKind } from '../../types'
+import type { FixtureKind, KitchenFinish } from '../../types'
 import { cmToM } from '../../utils/units'
 
 // Fitted kitchen units, building services (AC, boiler, MAMAD filter), lights and wall / balcony details.
@@ -9,6 +9,7 @@ import { cmToM } from '../../utils/units'
 const WHITE = '#f3f3f1'
 const CREAM = '#eee8da'
 const SILVER = '#b8bdc2'
+const STEEL_FAUCET = '#d3d7da' // reads as chrome without an environment map
 const PLINTH = '#8c9196'
 const DARK = '#25262a'
 const m = cmToM
@@ -32,29 +33,70 @@ const TOP_T = 0.04
 const PLINTH_H = 0.1
 
 /** Plinth + worktop + upstand shared by every base unit (the quartz top runs continuously along neighbouring units). */
-function BaseShell({ w, d, h, c }: { w: number; d: number; h: number; c: string }) {
+function BaseShell({ w, d, h, c, top = CREAM, plinth = PLINTH }: { w: number; d: number; h: number; c: string; top?: string; plinth?: string }) {
   const body = h - TOP_T - PLINTH_H
   return (
     <group>
-      <Box p={[0, PLINTH_H / 2, -0.02]} s={[w - 0.02, PLINTH_H, d - 0.1]} c={PLINTH} r={0.5} mt={0.6} />
+      <Box p={[0, PLINTH_H / 2, -0.02]} s={[w - 0.02, PLINTH_H, d - 0.1]} c={plinth} r={0.5} mt={plinth === PLINTH ? 0.6 : 0} />
       <Box p={[0, PLINTH_H + body / 2, -0.005]} s={[w, body, d - 0.03]} c={c} r={0.6} />
-      <Box p={[0, h - TOP_T / 2, 0.01]} s={[w + 0.002, TOP_T, d + 0.02]} c={CREAM} r={0.3} />
-      <Box p={[0, h + 0.025, -d / 2 + 0.006]} s={[w + 0.002, 0.05, 0.012]} c={CREAM} r={0.3} cast={false} />
+      <Worktop w={w} d={d} h={h} c={top} />
     </group>
   )
 }
 
-function Doors({ w, d, h, n, c, handleAtTop = true }: { w: number; d: number; h: number; n: number; c: string; handleAtTop?: boolean }) {
+/** Worktop slab + its 5 cm upstand. */
+function Worktop({ w, d, h, c = CREAM }: { w: number; d: number; h: number; c?: string }) {
+  return (
+    <group>
+      <Box p={[0, h - TOP_T / 2, 0.01]} s={[w + 0.002, TOP_T, d + 0.02]} c={c} r={0.3} />
+      <Box p={[0, h + 0.025, -d / 2 + 0.006]} s={[w + 0.002, 0.05, 0.012]} c={c} r={0.3} cast={false} />
+    </group>
+  )
+}
+
+type Handles = NonNullable<KitchenFinish['handles']>
+
+/** Brushed steel that reads as steel without an environment map (the default handle renders almost black). */
+const STEEL = '#c9ced2'
+const SteelBar = ({ p, s }: { p: V3; s: V3 }) => <Box p={p} s={s} c={STEEL} r={0.35} mt={0.3} cast={false} />
+
+/** A door pull: short horizontal bar (default) or a long vertical bar by the opening edge. */
+function DoorHandle({ style, x, edge, y, z, len }: { style: Handles; x: number; edge: number; y: number; z: number; len: number }) {
+  if (style === 'none') return null
+  if (style === 'vertical') return <SteelBar p={[edge, y, z]} s={[0.012, 0.2, 0.014]} />
+  return <Handle x={x} y={y} z={z} len={len} />
+}
+
+function Doors({
+  w,
+  d,
+  h,
+  n,
+  c,
+  handleAtTop = true,
+  handles = 'horizontal',
+}: {
+  w: number
+  d: number
+  h: number
+  n: number
+  c: string
+  handleAtTop?: boolean
+  handles?: Handles
+}) {
   const body = h - TOP_T - PLINTH_H
   const dw = w / n
   return (
     <group>
       {Array.from({ length: n }, (_, i) => {
         const x = -w / 2 + dw * (i + 0.5)
+        // pairs open from the middle; a single door opens on its right
+        const edge = n === 1 ? x + dw / 2 - 0.04 : i < n / 2 ? x + dw / 2 - 0.04 : x - dw / 2 + 0.04
+        const y = handles === 'vertical' ? (handleAtTop ? h - TOP_T - 0.16 : PLINTH_H + 0.16) : handleAtTop ? h - TOP_T - 0.06 : PLINTH_H + 0.06
         return (
           <group key={i}>
             <Box p={[x, PLINTH_H + body / 2, d / 2 - 0.012]} s={[dw - 0.005, body - 0.008, 0.018]} c={c} r={0.45} />
-            <Handle x={x} y={handleAtTop ? h - TOP_T - 0.06 : PLINTH_H + 0.06} z={d / 2 + 0.006} len={Math.min(0.2, dw * 0.5)} />
+            <DoorHandle style={handles} x={x} edge={edge} y={y} z={d / 2 + 0.006} len={Math.min(0.2, dw * 0.5)} />
           </group>
         )
       })}
@@ -62,20 +104,22 @@ function Doors({ w, d, h, n, c, handleAtTop = true }: { w: number; d: number; h:
   )
 }
 
-function Faucet({ x, y, z }: { x: number; y: number; z: number }) {
+function Faucet({ x, y, z, steel = false }: { x: number; y: number; z: number; steel?: boolean }) {
+  const c = steel ? STEEL_FAUCET : SILVER
+  const mt = steel ? 0.35 : 0.9
   return (
     <group position={[x, y, z]}>
       <mesh position={[0, 0.12, 0]}>
         <cylinderGeometry args={[0.012, 0.013, 0.24, 14]} />
-        <meshStandardMaterial color={SILVER} metalness={0.9} roughness={0.2} />
+        <meshStandardMaterial color={c} metalness={mt} roughness={0.2} />
       </mesh>
       <mesh position={[0, 0.25, 0.07]}>
         <boxGeometry args={[0.02, 0.02, 0.15]} />
-        <meshStandardMaterial color={SILVER} metalness={0.9} roughness={0.2} />
+        <meshStandardMaterial color={c} metalness={mt} roughness={0.2} />
       </mesh>
       <mesh position={[0, 0.2, 0.14]}>
         <cylinderGeometry args={[0.014, 0.014, 0.1, 12]} />
-        <meshStandardMaterial color={SILVER} metalness={0.9} roughness={0.2} />
+        <meshStandardMaterial color={c} metalness={mt} roughness={0.2} />
       </mesh>
     </group>
   )
@@ -95,7 +139,27 @@ function useCanvasTexture(key: string, size: number, paint: (ctx: CanvasRenderin
   }, [key, repeat[0], repeat[1]])
 }
 
-function Splash({ w, h }: { w: number; h: number }) {
+function Splash({ w, h, large = false }: { w: number; h: number; large?: boolean }) {
+  // large: glossy white 60 x 30 cm tiles, half-offset rows (one texture tile = 1.2 x 0.6 m)
+  const big = useCanvasTexture('splash-large', 256, (ctx) => {
+    ctx.fillStyle = '#f5f5f3'
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.strokeStyle = '#d4d6d8'
+    ctx.lineWidth = 2
+    for (let r = 0; r < 2; r++) {
+      const y = r * 128
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(256, y)
+      ctx.stroke()
+      for (const x of r ? [64, 192] : [0, 128]) {
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x, y + 128)
+        ctx.stroke()
+      }
+    }
+  }, [w / 1.2, h / 0.6])
   // white glossy subway tiles (15 x 7.5 cm) in a brick pattern
   const tex = useCanvasTexture('subway', 256, (ctx) => {
     ctx.fillStyle = '#f7f7f6'
@@ -121,7 +185,7 @@ function Splash({ w, h }: { w: number; h: number }) {
   return (
     <mesh position={[0, h / 2, 0]} receiveShadow>
       <boxGeometry args={[w, h, 0.012]} />
-      <meshStandardMaterial map={tex} roughness={0.15} />
+      <meshStandardMaterial map={large ? big : tex} roughness={0.15} />
     </mesh>
   )
 }
@@ -196,21 +260,26 @@ interface Props {
   depthCm: number
   heightCm: number
   tint?: string
+  finish?: KitchenFinish
 }
 
 /** Meshes for the fixtures added with the apartment spec; returns null for kinds it does not know. */
-export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Props) {
+export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint, finish }: Props) {
   const w = m(widthCm)
   const d = m(depthCm)
   const h = m(heightCm)
   const door = tint ?? WHITE
+  const worktopC = finish?.worktop ?? CREAM
+  // a finished kitchen gets a kick plinth in the front colour (the default is a brushed-steel plinth)
+  const plinthC = finish ? door : PLINTH
+  const handles: Handles = finish?.handles ?? 'horizontal'
 
   switch (kind) {
     case 'kitchen_base':
       return (
         <group>
-          <BaseShell w={w} d={d} h={h} c={door} />
-          <Doors w={w} d={d} h={h} n={w > 0.56 ? 2 : 1} c={door} />
+          <BaseShell w={w} d={d} h={h} c={door} top={worktopC} plinth={plinthC} />
+          <Doors w={w} d={d} h={h} n={w > 0.56 ? 2 : 1} c={door} handles={handles} />
         </group>
       )
     case 'kitchen_drawers': {
@@ -225,11 +294,15 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Pro
       ]
       return (
         <group>
-          <BaseShell w={w} d={d} h={h} c={door} />
+          <BaseShell w={w} d={d} h={h} c={door} top={worktopC} plinth={plinthC} />
           {fronts.map((f, i) => (
             <group key={i}>
               <Box p={[0, f.y, d / 2 - 0.012]} s={[w - 0.006, f.hh, 0.018]} c={door} r={0.45} />
-              <Handle x={0} y={f.y + f.hh / 2 - 0.035} z={d / 2 + 0.006} len={Math.min(0.3, w * 0.45)} />
+              {finish?.handles ? (
+                <SteelBar p={[0, f.y + f.hh / 2 - 0.035, d / 2 + 0.006]} s={[Math.min(0.3, w * 0.45), 0.012, 0.014]} />
+              ) : (
+                <Handle x={0} y={f.y + f.hh / 2 - 0.035} z={d / 2 + 0.006} len={Math.min(0.3, w * 0.45)} />
+              )}
             </group>
           ))}
         </group>
@@ -269,12 +342,22 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Pro
       const bw = Math.min(0.56, w * 0.7)
       return (
         <group>
-          <BaseShell w={w} d={d} h={h} c={door} />
-          <Doors w={w} d={d} h={h} n={2} c={door} />
-          {/* undermount cream composite basin, sitting slightly below the worktop line */}
-          <Box p={[0, h - 0.0005, 0.02]} s={[bw, 0.004, d * 0.64]} c="#ece6d6" r={0.35} cast={false} />
-          <Box p={[0, h + 0.0015, 0.02]} s={[bw - 0.1, 0.002, d * 0.64 - 0.1]} c="#d9d2bf" r={0.4} cast={false} />
-          <Faucet x={0} y={h} z={-d / 2 + 0.07} />
+          <BaseShell w={w} d={d} h={h} c={door} top={worktopC} plinth={plinthC} />
+          <Doors w={w} d={d} h={h} n={2} c={door} handles={handles} />
+          {finish?.sink === 'steel' ? (
+            <>
+              {/* inset stainless bowl: brushed rim on the worktop, darker steel inside */}
+              <Box p={[0, h + 0.002, 0.02]} s={[bw, 0.004, d * 0.7]} c="#c3c8cc" r={0.3} mt={0.85} cast={false} />
+              <Box p={[0, h + 0.0045, 0.02]} s={[bw - 0.05, 0.002, d * 0.7 - 0.05]} c="#8d9398" r={0.35} mt={0.9} cast={false} />
+            </>
+          ) : (
+            <>
+              {/* undermount cream composite basin, sitting slightly below the worktop line */}
+              <Box p={[0, h - 0.0005, 0.02]} s={[bw, 0.004, d * 0.64]} c="#ece6d6" r={0.35} cast={false} />
+              <Box p={[0, h + 0.0015, 0.02]} s={[bw - 0.1, 0.002, d * 0.64 - 0.1]} c="#d9d2bf" r={0.4} cast={false} />
+            </>
+          )}
+          <Faucet x={0} y={h} z={-d / 2 + 0.07} steel={finish?.sink === 'steel'} />
         </group>
       )
     }
@@ -286,25 +369,20 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Pro
           <Box p={[0, PLINTH_H + body / 2, -0.005]} s={[w - 0.01, body, d - 0.03]} c="#b4b9be" r={0.5} mt={0.15} />
           <Box p={[0, h - TOP_T - 0.04, d / 2 - 0.005]} s={[w - 0.04, 0.07, 0.012]} c={DARK} r={0.3} cast={false} />
           <Box p={[0, PLINTH_H + body * 0.86, d / 2 + 0.01]} s={[w * 0.7, 0.012, 0.014]} c={SILVER} r={0.25} mt={0.8} cast={false} />
-          <Box p={[0, h - TOP_T / 2, 0.01]} s={[w + 0.002, TOP_T, d + 0.02]} c={CREAM} r={0.3} />
-          <Box p={[0, h + 0.025, -d / 2 + 0.006]} s={[w + 0.002, 0.05, 0.012]} c={CREAM} r={0.3} cast={false} />
+          <Worktop w={w} d={d} h={h} c={worktopC} />
         </group>
       )
     }
     case 'kitchen_gap':
       // only the worktop and its upstand: the space under it is free for an appliance
-      return (
-        <group>
-          <Box p={[0, h - TOP_T / 2, 0.01]} s={[w + 0.002, TOP_T, d + 0.02]} c={CREAM} r={0.3} />
-          <Box p={[0, h + 0.025, -d / 2 + 0.006]} s={[w + 0.002, 0.05, 0.012]} c={CREAM} r={0.3} cast={false} />
-        </group>
-      )
+      return <Worktop w={w} d={d} h={h} c={worktopC} />
     case 'kitchen_upper':
       return (
         <group>
           <Box p={[0, h / 2, 0]} s={[w, h, d]} c={door} r={0.5} />
           <Box p={[0, h / 2, d / 2 + 0.001]} s={[w - 0.01, h - 0.01, 0.008]} c={door} r={0.45} />
-          <Handle x={0} y={0.05} z={d / 2 + 0.01} len={Math.min(0.3, w * 0.4)} />
+          {handles === 'horizontal' && <Handle x={0} y={0.05} z={d / 2 + 0.01} len={Math.min(0.3, w * 0.4)} />}
+          {handles === 'vertical' && <SteelBar p={[w / 2 - 0.04, 0.14, d / 2 + 0.01]} s={[0.012, 0.2, 0.014]} />}
         </group>
       )
     case 'wall_shelf':
@@ -320,7 +398,7 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Pro
         </group>
       )
     case 'kitchen_splash':
-      return <Splash w={w} h={h} />
+      return <Splash w={w} h={h} large={finish?.splash === 'large'} />
     case 'boiler':
       return (
         <group>
