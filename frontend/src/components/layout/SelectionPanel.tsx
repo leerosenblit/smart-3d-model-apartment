@@ -152,6 +152,13 @@ export function SelectionPanel() {
                 data-testid="angle-slider"
               />
             </div>
+            {item.fixture && (
+              <>
+                <Num label='רוחב (ס"מ)' value={item.widthCm} min={5} onChange={(v) => st().updateItem(item.id, { widthCm: Math.max(5, v) }, `w:${item.id}`)} testId="fixture-width" />
+                <Num label='עומק (ס"מ)' value={item.depthCm} min={1} onChange={(v) => st().updateItem(item.id, { depthCm: Math.max(1, v) }, `d:${item.id}`)} testId="fixture-depth" />
+                <Num label='גובה (ס"מ)' value={item.heightCm} min={1} onChange={(v) => st().updateItem(item.id, { heightCm: Math.max(1, v) }, `h:${item.id}`)} testId="fixture-height" />
+              </>
+            )}
             <Num label='X (ס"מ)' value={item.xCm} onChange={(v) => st().updateItem(item.id, { xCm: v }, `x:${item.id}`)} />
             <Num label='Z (ס"מ)' value={item.zCm} onChange={(v) => st().updateItem(item.id, { zCm: v }, `z:${item.id}`)} />
             <Num
@@ -308,7 +315,20 @@ export function SelectionPanel() {
         </div>
       )}
 
-      {wall && (
+      {wall && wall.virtual && (
+        <div className="flex flex-wrap items-end gap-2">
+          <span className="pb-1 text-sm font-bold text-slate-800">┆ קו חלוקה · {formatCm(wallLength(wall), 0)} ס"מ</span>
+          <span className="pb-1 text-xs text-slate-500">מפריד בין חדרים בלבד — לא נבנה בתלת־ממד ולא חוסם מעבר</span>
+          <button className="btn" onClick={() => st().updateWall(wall.id, { virtual: false, thicknessCm: 10 })} data-testid="divider-to-wall">
+            ▭ הפוך לקיר
+          </button>
+          <button className="btn btn-danger" onClick={() => st().removeWall(wall.id)}>
+            🗑 מחק קו
+          </button>
+        </div>
+      )}
+
+      {wall && !wall.virtual && (
         <div className="flex flex-wrap items-end gap-2">
           <span className="pb-1 text-sm font-bold text-slate-800">קיר · {formatCm(wallLength(wall), 0)} ס"מ</span>
           <Num
@@ -319,6 +339,14 @@ export function SelectionPanel() {
             onChange={(v) => st().updateWall(wall.id, { thicknessCm: Math.max(5, v) })}
             testId="wall-thickness"
           />
+          <button
+            className="btn"
+            title="השאר רק כגבול בין חדרים (חלל פתוח), בלי קיר בפועל"
+            onClick={() => st().updateWall(wall.id, { virtual: true })}
+            data-testid="wall-to-divider"
+          >
+            ┆ הפוך לקו חלוקה
+          </button>
           <button className="btn btn-danger" onClick={() => st().removeWall(wall.id)}>
             🗑 מחק קיר
           </button>

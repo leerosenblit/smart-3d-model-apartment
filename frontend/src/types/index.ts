@@ -64,6 +64,14 @@ export interface Wall {
   x2: number
   y2: number
   thicknessCm: number
+  /**
+   * Room divider without a physical wall (open-plan kitchen / living / hallway): it splits rooms for
+   * naming, floors and auto-furnishing, but is not built in 3D, does not block walking or furniture
+   * snapping, and cannot hold openings.
+   */
+  virtual?: boolean
+  /** a free-standing column / pillar: never "sealed" to nearby walls like a door gap */
+  column?: boolean
 }
 
 /** passage = a broken-through stretch of wall: floor to ceiling, no door, no frame */
@@ -134,7 +142,20 @@ export interface PlacedItem {
   imageUrl: string
 }
 
-export type FloorMaterialId = 'oak' | 'walnut' | 'tile_white' | 'tile_beige' | 'tile_greige' | 'moroccan' | 'concrete' | 'carpet'
+export type FloorMaterialId =
+  | 'oak'
+  | 'walnut'
+  | 'herringbone'
+  | 'tile_white'
+  | 'tile_beige'
+  | 'tile_greige'
+  | 'moroccan'
+  | 'porcelain_gray'
+  | 'marble'
+  | 'wood_porcelain'
+  | 'terrazzo'
+  | 'concrete'
+  | 'carpet'
 
 export type RoomKind =
   | 'bedroom' | 'master' | 'kids' | 'office' | 'guest' | 'living' | 'dining' | 'kitchen'
@@ -186,7 +207,7 @@ export interface FloorplanUploadResult {
   height_px: number
 }
 
-export type Tool = 'select' | 'calibrate' | 'wall' | 'opening' | 'ruler'
+export type Tool = 'select' | 'calibrate' | 'wall' | 'divider' | 'column' | 'opening' | 'ruler'
 export type ViewMode = '2d' | 'split' | '3d'
 /** For type 'room' the id is `${x}:${y}` — a plan point inside the room */
 export type Selection = { type: 'wall' | 'opening' | 'item' | 'room'; id: string } | null

@@ -34,6 +34,7 @@ const MIN_ROOM_CM2 = 8000 // 0.8 m²: ignore slivers between walls
 const MAX_CELLS = 1_200_000
 const CLOSE_RADIUS_CM = 20 // closes wall gaps up to ~40 cm so slightly-open rooms still count as rooms
 const ENVELOPE_RADIUS_CM = 150 // for deciding what is OUTSIDE the building: seals missed-wall gaps up to ~3 m
+const VIRTUAL_MIN_RASTER_CM = 10 // virtual dividers are drawn as lines; rasterise them at least this thick
 const DOOR_SEAL_CM = 130 // free wall ends facing another wall within this distance get a virtual closing segment
 
 export function boxPass(src: Uint8Array, w: number, h: number, r: number, horizontal: boolean, dilate: boolean): Uint8Array {
@@ -103,12 +104,16 @@ export function detectRooms(walls: Wall[], openings: Opening[] = []): RoomLayout
   let minY = Infinity
   let maxX = -Infinity
   let maxY = -Infinity
-  const polys = walls.map(wallCorners)
+  // virtual room dividers split rooms like real walls; give hairline ones enough body to rasterise
+  const rasterWalls = walls.map((w) =>
+    w.virtual && w.thicknessCm < VIRTUAL_MIN_RASTER_CM ? { ...w, thicknessCm: VIRTUAL_MIN_RASTER_CM } : w,
+  )
+  const polys = rasterWalls.map(wallCorners)
   // Doors and window gaps that were not bridged into a single wall: a free wall end that looks straight
   // at another wall within door distance is closed with a virtual segment, so doors separate rooms.
-  walls.forEach((a, ai) => {
+  rasterWalls.forEach((a, ai) => {
     const len = wallLength(a)
-    if (len < 1) return
+    if (len < 1 || a.column) return
     const u = wallDir(a)
     for (const atEnd of [false, true]) {
       const e = atEnd ? { x: a.x2, y: a.y2 } : { x: a.x1, y: a.y1 }
@@ -116,7 +121,7 @@ export function detectRooms(walls: Wall[], openings: Opening[] = []): RoomLayout
       if (polys.some((poly, bi) => bi !== ai && pointInPolygon(e, poly))) continue // joined to another wall
       let best: number | null = null
       polys.forEach((poly, bi) => {
-        if (bi === ai) return
+        if (bi === ai || rasterWalls[bi]?.column) return // free-standing columns are not door jambs
         const t = rayPolygon(e, dir, poly)
         if (t !== null && t > 1 && t <= DOOR_SEAL_CM && (best === null || t < best)) best = t
       })
@@ -391,9 +396,24 @@ export function roomAt(layout: RoomLayout, x: number, y: number): number {
 }
 
 /** The stored style (last one wins) whose anchor point lies inside the given room. */
+/**
+ * The style that applies to a room. When several stored styles fall inside one room (rooms merged after a
+ * wall was removed, or a project typed room by room), the one nearest the room's centre wins - not
+ * simply the last one saved, which made e.g. a hallway name take over a whole open-plan living room.
+ */
 export function styleIndexForRoom(layout: RoomLayout, styles: RoomStyle[], roomId: number): number {
-  for (let i = styles.length - 1; i >= 0; i--) if (roomAt(layout, styles[i].x, styles[i].y) === roomId) return i
-  return -1
+  const room = layout.rooms.find((r) => r.id === roomId)
+  let best = -1
+  let bestD = Infinity
+  for (let i = styles.length - 1; i >= 0; i--) {
+    if (roomAt(layout, styles[i].x, styles[i].y) !== roomId) continue
+    const d = room ? Math.hypot(styles[i].x - room.rep.x, styles[i].y - room.rep.y) : 0
+    if (d < bestD - 1e-6) {
+      best = i
+      bestD = d
+    }
+  }
+  return best
 }
 
 export const roomKey = (room: RoomInfo): string => `${room.rep.x}:${room.rep.y}`

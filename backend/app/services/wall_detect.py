@@ -23,6 +23,7 @@ from PIL import Image
 MIN_THICKNESS_CM = 8.0
 MAX_THICKNESS_CM = 70.0
 MIN_LENGTH_CM = 45.0
+STUB_MIN_LENGTH_CM = 25.0  # shorter wall pieces are kept only as stubs attached to a perpendicular wall
 MIN_GAP_CM = 45.0
 MAX_GAP_CM = 360.0  # wide glass/sliding doors to terraces are often 2.4-3.5 m
 DOOR_MAX_CM = 110.0
@@ -127,6 +128,16 @@ def _components(mask: np.ndarray) -> list[tuple[int, int, int, int, int]]:
 
 # ----------------------------------------------------------------------------- detection
 
+def _box_mean(a: np.ndarray, k: int) -> np.ndarray:
+    """Mean over a k x k window (same shape, edges padded)."""
+    p = k // 2
+    ap = np.pad(a, p, mode="edge")
+    ii = np.zeros((ap.shape[0] + 1, ap.shape[1] + 1))
+    ii[1:, 1:] = ap.cumsum(0).cumsum(1)
+    s = ii[k:, k:] - ii[:-k, k:] - ii[k:, :-k] + ii[:-k, :-k]
+    return s / (k * k)
+
+
 def wall_mask(img: Image.Image) -> np.ndarray:
     rgb = np.asarray(img.convert("RGB")).astype(np.int32)  # int32: luminance sums overflow int16
     mx = rgb.max(axis=2)
@@ -134,24 +145,103 @@ def wall_mask(img: Image.Image) -> np.ndarray:
     lum = (rgb[..., 0] * 299 + rgb[..., 1] * 587 + rgb[..., 2] * 114) // 1000
     # pale wall fills (e.g. light blue ~ (130,147,210)) still have clear chroma; paper/text/furniture do not
     ink = ((mx - mn) > 38) | (lum < 110)
+    # developer / marketing plans draw walls as FLAT mid-grey fills: neutral, mid luminance and untextured
+    # (rendered furniture, wood and marble are textured or coloured, so they do not pass the flatness test)
+    grey = ((mx - mn) <= 12) & (lum >= 110) & (lum <= 175)
+    if grey.mean() > 0.01:
+        f = lum.astype(np.float64)
+        k = 5
+        mean = _box_mean(f, k)
+        var = _box_mean(f * f, k) - mean * mean
+        ink |= grey & (var < 9.0)
     # morphological closing (opening of the complement) fills pin-holes and hatch gaps inside walls
     return ~_open(~ink, 3, 3)
 
 
+def _split_by_thickness(sub: np.ndarray, tol: int = 2) -> list[tuple[int, int, int, int]]:
+    """Split a component (rows = along the wall) into runs of rows with a stable cross-section.
+
+    A thin partition that runs into a pillar, a niche or a thicker wall forms ONE component whose bounding
+    box is mostly empty; splitting it where the cross-section changes recovers each straight piece.
+    Returns (row0, row1, col0, col1) per piece, row1/col1 exclusive.
+    """
+    rows = sub.any(axis=1)
+    lo = np.where(rows, sub.argmax(axis=1), -1)
+    hi = np.where(rows, sub.shape[1] - sub[:, ::-1].argmax(axis=1), -1)
+    pieces: list[tuple[int, int, int, int]] = []
+    start = None
+    for r in range(sub.shape[0] + 1):
+        ok = r < sub.shape[0] and rows[r]
+        if start is not None and ok and abs(lo[r] - lo[start]) <= tol and abs(hi[r] - hi[start]) <= tol:
+            continue
+        if start is not None:
+            pieces.append((start, r, int(lo[start:r].min()), int(hi[start:r].max())))
+        start = r if ok else None
+    return pieces
+
+
 def _rects_from_mask(cand: np.ndarray, orient: str, ppc: float, t_min: int, t_max: int, l_min: int) -> list[_Rect]:
     out: list[_Rect] = []
-    for x0, y0, x1, y1, area in _components(cand):
+
+    def add(x0: int, y0: int, x1: int, y1: int, area: int) -> None:
         w, h = x1 - x0, y1 - y0
         length, thick = (w, h) if orient == "h" else (h, w)
-        if length < l_min or thick < t_min or thick > t_max:
-            continue
-        if area / float(w * h) < 0.6:
-            continue
+        if length < l_min or thick < t_min or thick > t_max or area / float(w * h) < 0.6:
+            return
         t_cm = (area / float(length)) / ppc
         if orient == "h":
             out.append(_Rect("h", x0 / ppc, x1 / ppc, (y0 + y1) / 2 / ppc, t_cm))
         else:
             out.append(_Rect("v", y0 / ppc, y1 / ppc, (x0 + x1) / 2 / ppc, t_cm))
+
+    for x0, y0, x1, y1, area in _components(cand):
+        w, h = x1 - x0, y1 - y0
+        length = w if orient == "h" else h
+        if length < l_min:
+            continue
+        if area / float(w * h) >= 0.6:
+            add(x0, y0, x1, y1, area)
+            continue
+        # low fill: a straight wall merged with a pillar / niche / thicker wall -> split it up
+        sub = cand[y0:y1, x0:x1]
+        along = sub.T if orient == "h" else sub  # rows run along the wall
+        for r0, r1, c0, c1 in _split_by_thickness(along):
+            piece_area = int(along[r0:r1, c0:c1].sum())
+            if orient == "h":
+                add(x0 + r0, y0 + c0, x0 + r1, y0 + c1, piece_area)
+            else:
+                add(x0 + c0, y0 + r0, x0 + c1, y0 + r1, piece_area)
+    return out
+
+
+def _attached_stubs(mask: np.ndarray, rects: list[_Rect], ppc: float, t_min: int, t_max: int, l_min: int) -> list[_Rect]:
+    """Short wall pieces (between STUB_MIN_LENGTH_CM and MIN_LENGTH_CM) that butt into a perpendicular wall,
+    e.g. the 40 cm of wall beside a wide glass door. Without them the door gap has no wall on one side and
+    the opening (and the balcony behind it) is lost. Free-standing short blobs are still ignored."""
+    l_short = max(2 * t_min, int(round(STUB_MIN_LENGTH_CM * ppc)))
+    if l_short >= l_min:
+        return []
+    found = _rects_from_mask(_open(mask, t_min, l_short), "h", ppc, t_min, t_max, l_short) + _rects_from_mask(
+        _open(mask, l_short, t_min), "v", ppc, t_min, t_max, l_short
+    )
+    out: list[_Rect] = []
+    for s in found:
+        length = s.a1 - s.a0
+        if length >= MIN_LENGTH_CM * 0.98 or s.t > 40 or length < 1.5 * s.t:
+            continue  # long ones are already found; squat blobs are not wall stubs
+        if any(
+            r.orient == s.orient and abs(r.cc - s.cc) <= max(r.t, s.t) and min(r.a1, s.a1) - max(r.a0, s.a0) > 0
+            for r in rects
+        ):
+            continue  # part of a wall we already have
+        attached = any(
+            p.orient != s.orient
+            and p.a0 - 5 <= s.cc <= p.a1 + 5
+            and min(abs(s.a0 - p.cc), abs(s.a1 - p.cc)) <= p.t / 2 + 4
+            for p in rects
+        )
+        if attached:
+            out.append(s)
     return out
 
 
@@ -467,6 +557,7 @@ def detect_walls(img: Image.Image, pixels_per_cm: float, include_thin: bool = Tr
     rects = _rects_from_mask(hmask, "h", ppc, t_min, t_max, l_min) + _rects_from_mask(
         vmask, "v", ppc, t_min, t_max, l_min
     )
+    rects += _attached_stubs(mask, rects, ppc, t_min, t_max, l_min)
     ink_thin: np.ndarray | None = None
     ink_faint: np.ndarray | None = None
     if rects and include_thin:
@@ -628,7 +719,8 @@ def apply_window_labels(walls: list[DetectedWall], labels: list[WindowLabel]) ->
 # ----------------------------------------------------------------------------- automatic scale
 
 ASSUMED_WALL_CM = 20.0  # typical structural wall; used only when the scale is unknown
-MAX_WORKING_SIDE = 1600  # downscale huge renders (e.g. 300 DPI PDFs) for speed and stable thresholds
+MAX_WORKING_SIDE = 2400  # downscale huge renders (e.g. 300 DPI PDFs) for speed; high enough to keep 10 cm partitions
+PROBE_SIDE = 1600  # the scale probe uses raw-pixel thresholds, so it runs at a fixed resolution
 
 
 def detect_walls_auto(
@@ -650,7 +742,9 @@ def detect_walls_auto(
         ppc_work = float(pixels_per_cm) * f
         estimated = False
     else:
-        probe_all = detect_walls(work, 1.0, include_thin=False)  # raw-pixel thresholds; solid walls only (fast)
+        fp = PROBE_SIDE / max(w0, h0) if max(w0, h0) > PROBE_SIDE else 1.0
+        probe_img = img.resize((max(1, round(w0 * fp)), max(1, round(h0 * fp))), Image.LANCZOS) if fp != 1.0 else img
+        probe_all = detect_walls(probe_img, 1.0, include_thin=False)  # raw-pixel thresholds; solid walls only (fast)
         if not probe_all:
             return [], None, True
         # thin hollow partitions are always ~10 cm, so they must not drag the thickness median down
@@ -664,7 +758,7 @@ def detect_walls_auto(
             if acc >= half:
                 t_med = probe[i].thicknessCm
                 break
-        ppc_work = max(0.05, t_med / ASSUMED_WALL_CM)
+        ppc_work = max(0.05, t_med / ASSUMED_WALL_CM) / fp * f  # probe px -> original px -> working px
         estimated = True
 
     walls = detect_walls(work, ppc_work)

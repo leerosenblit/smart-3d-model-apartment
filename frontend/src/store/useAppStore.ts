@@ -17,6 +17,7 @@ import type {
 import { uid } from '../utils/format'
 import { fitIntoKitchenGap } from '../utils/kitchenGap'
 import { joinStraightWalls, wallDir, wallLength } from '../utils/geometry'
+import { fixtureItem } from '../utils/kitchenPieces'
 
 export const DEFAULT_CEILING_CM = 270
 export const DEFAULT_WALL_THICKNESS_CM = 15
@@ -114,6 +115,8 @@ export interface AppState {
   viewMode: ViewMode
   openingKind: OpeningKind
   newWallThicknessCm: number
+  /** footprint of new columns / pillars (a column is a short, thick wall) */
+  columnSizeCm: { w: number; d: number }
   orthoSnap: boolean
   gridSnap: boolean
   showFloors: boolean
@@ -152,6 +155,7 @@ export interface AppState {
   selectItem: (id: string, additive: boolean) => void
   setOpeningKind: (k: OpeningKind) => void
   setNewWallThickness: (v: number) => void
+  setColumnSize: (v: { w: number; d: number }) => void
   setOrthoSnap: (v: boolean) => void
   setGridSnap: (v: boolean) => void
   setShowFloors: (v: boolean) => void
@@ -190,7 +194,13 @@ export interface AppState {
   /** Move the selected item (and the rest of a Ctrl-selected group) by a few cm: arrow keys. Rapid presses are one undo step. */
   nudgeSelected: (dxCm: number, dzCm: number) => void
   setItemRotationLive: (id: string, deg: number) => void
-  updateItem: (id: string, patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint'>>, key?: string) => void
+  updateItem: (
+    id: string,
+    patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint' | 'widthCm' | 'depthCm' | 'heightCm'>>,
+    key?: string,
+  ) => void
+  /** Add a preview-only fixture (e.g. a kitchen module) chosen by the user, and select it. */
+  addFixture: (kind: FixtureKind, xCm: number, zCm: number, elevationCm?: number) => string
   /** Mark every placed copy of the given products as bought (or not yet) in one undo step. */
   setProductsPurchased: (productIds: number[], purchased: boolean) => void
   rotateItem90: (id: string) => void
@@ -238,6 +248,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   viewMode: 'split',
   openingKind: 'door',
   newWallThicknessCm: DEFAULT_WALL_THICKNESS_CM,
+  columnSizeCm: { w: 40, d: 40 },
   orthoSnap: true,
   gridSnap: true,
   showFloors: true,
@@ -282,6 +293,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     }),
   setOpeningKind: (k) => set({ openingKind: k }),
   setNewWallThickness: (v) => set({ newWallThicknessCm: v }),
+  setColumnSize: (v) => set({ columnSizeCm: { w: Math.max(10, v.w), d: Math.max(10, v.d) } }),
   setOrthoSnap: (v) => set({ orthoSnap: v }),
   setGridSnap: (v) => set({ gridSnap: v }),
   setShowFloors: (v) => set({ showFloors: v }),
@@ -376,7 +388,8 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       walls: s.walls.map((w) => (w.id === id ? { ...w, ...patch } : w)),
       // keep openings inside the (possibly shortened) wall
-      openings: s.openings.map((o) => {
+      // a virtual divider holds no doors/windows
+      openings: (patch.virtual ? s.openings.filter((o) => o.wallId !== id) : s.openings).map((o) => {
         if (o.wallId !== id) return o
         const w = s.walls.find((x) => x.id === id)
         if (!w) return o
@@ -525,6 +538,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, rotationDeg: ((deg % 360) + 360) % 360 } : i)),
     })),
+  addFixture: (kind, xCm, zCm, elevationCm = 0) => {
+    get().pushHistory()
+    const item = fixtureItem(kind, xCm, zCm, elevationCm)
+    set((s) => ({ placedItems: [...s.placedItems, item], selected: { type: 'item', id: item.id } }))
+    return item.id
+  },
   updateItem: (id, patch, key) => {
     get().pushHistory(key ?? `item:${id}`)
     set((s) => ({

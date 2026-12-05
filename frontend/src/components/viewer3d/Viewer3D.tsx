@@ -16,6 +16,7 @@ import {
   roundTo,
   sceneBounds,
   snapItemToWalls,
+  solidWalls,
 } from '../../utils/geometry'
 import type { Point } from '../../types'
 import { balconyRailings, roomAt, roomKey } from '../../utils/rooms'
@@ -339,7 +340,7 @@ function SceneContents() {
 
   return (
     <>
-      {walls.map((w) => (
+      {solidWalls(walls).map((w) => (
         <WallMesh key={w.id} wall={w} openings={openingsByWall.get(w.id) ?? []} ceilingHeightCm={ceiling} />
       ))}
       {items.map((it) => (

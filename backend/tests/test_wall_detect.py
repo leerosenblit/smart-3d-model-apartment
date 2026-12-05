@@ -252,3 +252,48 @@ def test_label_parser_reads_sill_and_the_stacked_numbers():
     words = [w("100", 131, 42), w("200", 131, 64), Word("(+30)", 95, 106, 75, 50, 19, (0, 0, 0)), w("210", 254, 42)]
     ((_, _, lab),) = _labels_from_words(words)
     assert (lab.sill_cm, lab.width_cm, lab.height_cm) == (30, 100, 200)
+
+
+def _plan_with_pillar_and_glass_door(fill=(40, 40, 40)):
+    """2 px/cm. 800x500 cm shell (24 cm walls). Interior: a 10 cm partition at x=400 that runs into a
+    35 cm pillar; right wall has an 18 cm stub, then a ~300 cm glass-door gap, then wall to the bottom."""
+    s = 2
+    img = Image.new("RGB", (900 * s // 1, 600 * s // 1), "white")
+    d = ImageDraw.Draw(img)
+
+    def r(x0, y0, x1, y1):
+        d.rectangle([x0 * s, y0 * s, x1 * s - 1, y1 * s - 1], fill=fill)
+
+    r(50, 50, 850, 74)  # top
+    r(50, 526, 850, 550)  # bottom
+    r(50, 50, 74, 550)  # left
+    r(826, 50, 850, 92)  # right: an 18 cm stub below the top wall (42 cm overall)
+    r(826, 389, 850, 550)  # right: rest, after a 280 cm gap
+    r(395, 74, 405, 250)  # partition (10 cm)
+    r(392, 250, 427, 330)  # pillar it runs into
+    r(395, 330, 405, 526)  # partition continues
+    return img, s
+
+
+def test_partition_running_into_a_pillar_is_kept():
+    img, s = _plan_with_pillar_and_glass_door()
+    walls = detect_walls(img, s)
+    vert = [w for w in walls if w.x1 == w.x2 and 380 <= w.x1 <= 430]
+    covered = sum(abs(w.y2 - w.y1) for w in vert)
+    assert covered >= 380  # the partition is found above AND below the pillar, not dropped as one blob
+
+
+def test_short_stub_beside_a_glass_door_keeps_the_opening():
+    img, s = _plan_with_pillar_and_glass_door()
+    walls = detect_walls(img, s)
+    right = [w for w in walls if w.x1 == w.x2 and w.x1 > 820]
+    assert len(right) == 1, right  # stub + rest bridged into one wall
+    ops = right[0].openings
+    assert len(ops) == 1 and 280 <= ops[0]["widthCm"] <= 310
+
+
+def test_flat_grey_marketing_walls_are_detected():
+    img, s = _plan_with_pillar_and_glass_door(fill=(144, 144, 144))
+    walls = detect_walls(img, s)
+    horiz = [w for w in walls if w.y1 == w.y2]
+    assert any(abs(w.y1 - 62) <= 4 and abs(w.x2 - w.x1) > 700 for w in horiz)

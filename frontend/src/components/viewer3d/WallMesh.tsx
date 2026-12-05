@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { useAppStore } from '../../store/useAppStore'
 import type { Opening, Wall } from '../../types'
-import { computeWallCutouts, wallAngle, wallDir, wallLength } from '../../utils/geometry'
+import { computeWallCutouts, isSlidingDoor, wallAngle, wallDir, wallLength } from '../../utils/geometry'
 import { cmToM } from '../../utils/units'
 import { walkState } from './floor'
 
@@ -15,7 +15,7 @@ import { walkState } from './floor'
 export function WallMesh({ wall, openings, ceilingHeightCm }: { wall: Wall; openings: Opening[]; ceilingHeightCm: number }) {
   const selected = useAppStore((s) => s.selected?.type === 'wall' && s.selected.id === wall.id)
 
-  const { geometry, windows, solids, thickness, position, rotationY } = useMemo(() => {
+  const { geometry, windows, sliders, solids, thickness, position, rotationY } = useMemo(() => {
     const t = wall.thicknessCm
     const ext = t / 2
     const length = wallLength(wall) + t
@@ -70,10 +70,16 @@ export function WallMesh({ wall, openings, ceilingHeightCm }: { wall: Wall; open
     }
     if (length > cursor + 1) solids.push([cursor, length])
 
+    // sliding glass doors: two framed panes, shown half open (both stacked on the start side)
+    const sliders = shifted
+      .filter(isSlidingDoor)
+      .map((o) => ({ x0: o.offsetCm - o.widthCm / 2, x1: o.offsetCm + o.widthCm / 2, top: Math.min(H - 1, o.sillCm + o.heightCm) }))
+
     const d = wallDir(wall)
     return {
       geometry: geo,
       windows: cut.holes,
+      sliders,
       solids,
       thickness: t,
       position: [cmToM(wall.x1 - d.x * ext), 0, cmToM(wall.y1 - d.y * ext)] as [number, number, number],
@@ -105,6 +111,32 @@ export function WallMesh({ wall, openings, ceilingHeightCm }: { wall: Wall; open
           </mesh>
         )),
       )}
+      {sliders.flatMap((s, i) => {
+        const pane = (s.x1 - s.x0) * 0.52
+        return [
+          { x: s.x0 + pane / 2, z: -thickness / 6 },
+          { x: s.x0 + pane / 2 + 6, z: thickness / 6 },
+        ].map((p, j) => (
+          <group key={`sl-${i}-${j}`} position={[cmToM(p.x), cmToM(s.top / 2), cmToM(p.z)]}>
+            <mesh>
+              <boxGeometry args={[cmToM(pane), cmToM(s.top), 0.01]} />
+              <meshPhysicalMaterial color="#bfe3f5" transparent opacity={0.25} roughness={0.05} depthWrite={false} />
+            </mesh>
+            {[-1, 1].map((e) => (
+              <mesh key={e} position={[(e * cmToM(pane)) / 2, 0, 0]}>
+                <boxGeometry args={[cmToM(4), cmToM(s.top), cmToM(5)]} />
+                <meshStandardMaterial color="#3d4248" roughness={0.5} metalness={0.4} />
+              </mesh>
+            ))}
+            {[-1, 1].map((e) => (
+              <mesh key={`h${e}`} position={[0, (e * cmToM(s.top)) / 2, 0]}>
+                <boxGeometry args={[cmToM(pane), cmToM(4), cmToM(5)]} />
+                <meshStandardMaterial color="#3d4248" roughness={0.5} metalness={0.4} />
+              </mesh>
+            ))}
+          </group>
+        ))
+      })}
       {windows.map((h, i) => (
         <mesh key={i} position={[cmToM((h.x0 + h.x1) / 2), cmToM((h.y0 + h.y1) / 2), 0]}>
           <boxGeometry args={[cmToM(h.x1 - h.x0), cmToM(h.y1 - h.y0), 0.012]} />
