@@ -16,7 +16,7 @@ import { parseRoomKey, roomAt } from '../../utils/rooms'
 const SIDE_LABELS = { front: 'קדמי', back: 'אחורי', left: 'שמאל', right: 'ימין' } as const
 
 /** Fitted kitchen units can be repainted: the picked colour is used for their doors and drawer fronts. */
-const TINTABLE = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_tower', 'kitchen_sink', 'kitchen_upper', 'wall_band'])
+const TINTABLE = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_tower', 'kitchen_sink', 'kitchen_upper', 'wall_band', 'vanity'])
 const DEFAULT_TINT: Partial<Record<FixtureKind, string>> = { wall_band: '#d4a24c' }
 
 function Num({

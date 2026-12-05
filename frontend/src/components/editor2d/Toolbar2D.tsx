@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
 import type { FixtureKind, Tool } from '../../types'
 import { FIXTURES } from '../../utils/autoFurnish'
-import { KITCHEN_PIECES } from '../../utils/kitchenPieces'
+import { BUILTIN_PIECES, KITCHEN_PIECES, type KitchenPiece } from '../../utils/kitchenPieces'
 import { autoDetectWalls } from '../../utils/autoDetect'
 import { regenerateModel } from '../../hooks/useModelGeneration'
 import { furnishApartment } from '../../utils/furnishApartment'
@@ -58,6 +58,7 @@ export function Toolbar2D({
   const toast = useAppStore((s) => s.toast)
   const [detecting, setDetecting] = useState(false)
   const [kitchenOpen, setKitchenOpen] = useState(false)
+  const [builtinOpen, setBuiltinOpen] = useState(false)
 
   const detectWalls = async () => {
     const st = useAppStore.getState()
@@ -94,37 +95,30 @@ export function Toolbar2D({
         ))}
       </div>
 
-      <div className="relative">
-        <button
-          className={`btn ${kitchenOpen ? 'btn-active' : ''}`}
-          title="יחידות מטבח (ארונות, משטח, כיור, מדיח, עמוד תנור, ארון עליון, חיפוי) — תצוגה בלבד, לא בתקציב"
-          onClick={() => setKitchenOpen((v) => !v)}
-          data-testid="kitchen-menu"
-        >
-          🍳 מטבח ▾
-        </button>
-        {kitchenOpen && (
-          <div className="absolute start-0 top-full z-30 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg" onMouseLeave={() => setKitchenOpen(false)}>
-            {KITCHEN_PIECES.map((p) => (
-              <button
-                key={p.kind}
-                className="block w-full rounded px-2 py-1.5 text-start hover:bg-slate-50"
-                onClick={() => {
-                  onAddKitchenPiece(p.kind, p.elevationCm)
-                  setKitchenOpen(false)
-                }}
-                data-testid={`add-${p.kind}`}
-              >
-                {FIXTURES[p.kind].title}
-                <span className="ltr ms-1 text-[10px] text-slate-400">
-                  {FIXTURES[p.kind].w}×{FIXTURES[p.kind].d}
-                </span>
-              </button>
-            ))}
-            <div className="px-2 pb-1 pt-1.5 text-[10px] text-slate-500">נוסף במרכז התצוגה · גררו למקום, סובבו ושנו מידות בפאנל</div>
-          </div>
-        )}
-      </div>
+      <PieceMenu
+        label="🍳 מטבח"
+        title="יחידות מטבח (ארונות, משטח, כיור, מדיח, עמוד תנור, ארון עליון, חיפוי) — תצוגה בלבד, לא בתקציב"
+        testId="kitchen-menu"
+        pieces={KITCHEN_PIECES}
+        open={kitchenOpen}
+        setOpen={(v) => {
+          setKitchenOpen(v)
+          if (v) setBuiltinOpen(false)
+        }}
+        onAdd={onAddKitchenPiece}
+      />
+      <PieceMenu
+        label="🚿 רחצה ומרפסת"
+        title="מה שהקבלן מתקין: אסלה, ארון אמבטיה, מקלחון, אמבטיה, דוד, מזגן, מסתור כביסה, מעקה זכוכית, חיפוי אבן — תצוגה בלבד, לא בתקציב"
+        testId="builtin-menu"
+        pieces={BUILTIN_PIECES}
+        open={builtinOpen}
+        setOpen={(v) => {
+          setBuiltinOpen(v)
+          if (v) setKitchenOpen(false)
+        }}
+        onAdd={onAddKitchenPiece}
+      />
 
       {tool === 'column' && (
         <div className="flex items-center gap-2">
@@ -276,6 +270,54 @@ export function Toolbar2D({
           <button className={`btn !px-1.5 !py-0 ${!visible ? 'btn-active' : ''}`} onClick={() => setVisible(!visible)} title="הצגה/הסתרה">
             {visible ? '👁' : '🚫'}
           </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Drop-down of fixtures to add by hand (kitchen modules, bathroom / balcony built-ins). */
+function PieceMenu({
+  label,
+  title,
+  testId,
+  pieces,
+  open,
+  setOpen,
+  onAdd,
+}: {
+  label: string
+  title: string
+  testId: string
+  pieces: KitchenPiece[]
+  open: boolean
+  setOpen: (v: boolean) => void
+  onAdd: (kind: FixtureKind, elevationCm: number) => void
+}) {
+  return (
+    <div className="relative">
+      <button className={`btn ${open ? 'btn-active' : ''}`} title={title} onClick={() => setOpen(!open)} data-testid={testId}>
+        {label} ▾
+      </button>
+      {open && (
+        <div className="absolute start-0 top-full z-30 mt-1 w-60 rounded-lg border border-slate-200 bg-white p-1 shadow-lg" onMouseLeave={() => setOpen(false)}>
+          {pieces.map((p) => (
+            <button
+              key={p.kind}
+              className="block w-full rounded px-2 py-1.5 text-start hover:bg-slate-50"
+              onClick={() => {
+                onAdd(p.kind, p.elevationCm)
+                setOpen(false)
+              }}
+              data-testid={`add-${p.kind}`}
+            >
+              {FIXTURES[p.kind].title}
+              <span className="ltr ms-1 text-[10px] text-slate-400">
+                {FIXTURES[p.kind].w}×{FIXTURES[p.kind].d}
+              </span>
+            </button>
+          ))}
+          <div className="px-2 pb-1 pt-1.5 text-[10px] text-slate-500">נוסף במרכז התצוגה · גררו למקום, סובבו ושנו מידות בפאנל</div>
         </div>
       )}
     </div>

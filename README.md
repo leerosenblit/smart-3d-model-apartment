@@ -44,7 +44,8 @@ cd frontend && npm install && npm run dev
 4. **Import** store URLs (one per line) or add products manually; **Budget** tab lists items with store links and exports CSV.
 5. **Save/Load** projects (SQLite). **⬇ ייצוא / ⬆ ייבוא** move a project between machines as one `.json` file (floorplan image embedded); import also accepts a bare API project body. Shortcuts: `Ctrl+Z/Y`, `Delete`, `R`, `Ctrl+D`, `Esc`, `Space`+drag to pan.
 6. **Kitchen** (🍳 מטבח menu): add the same fitted-kitchen modules auto-furnish uses (worktop run, base, 3-drawer bank, sink base, dishwasher, oven tower, wall cabinet, splashback, shelf) by hand; wall-hung pieces start at a sensible height. Like the bathroom fixtures they are preview-only (no price, not in the budget); select one to set its width, depth, height and height above the floor.
-7. **Columns** (■ עמוד): place a pillar of a given size; two columns make a niche. Doors 180 cm and wider are drawn as sliding (glass) doors.
+7. **Built-ins** (🚿 רחצה ומרפסת menu): what the developer installs before handover: toilet, wall-hung vanity with mirror, vanity, shower, bathtub, washer, boiler, AC outdoor unit, laundry-niche louvre screen, glass balcony railing and stone wall cladding (the balcony deck also has a dark grey tile option). A built-in you place stays put on re-furnish, and the furnisher does not add a second toilet / vanity / tub / boiler to that room.
+8. **Columns** (■ עמוד): place a pillar of a given size; two columns make a niche. Doors 180 cm and wider are drawn as sliding (glass) doors.
 
 CLI ingestion: `cd backend && python -m scripts.ingest urls.txt` (one URL per line, or a JSON list of URLs / product objects). Re-seed: `python -m scripts.seed`.
 

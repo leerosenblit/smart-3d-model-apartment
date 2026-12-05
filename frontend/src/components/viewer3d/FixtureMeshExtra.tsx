@@ -190,11 +190,47 @@ function Splash({ w, h, large = false }: { w: number; h: number; large?: boolean
   )
 }
 
-export type DeckVariant = 'wood' | 'grass' | 'tile'
+/** Light grey natural-stone blocks in running bond (about 60 x 25 cm, slightly varied shades). */
+function StoneCladding({ w, d, h }: { w: number; d: number; h: number }) {
+  const tex = useCanvasTexture('stone-cladding', 512, (ctx) => {
+    // one texture tile = 1.2 x 1.0 m: 4 rows of 25 cm, blocks 60 cm, half-offset
+    const shades = ['#d9dbdc', '#cfd2d4', '#e1e2e2', '#c8cbce', '#d4d6d7']
+    const rowH = 128
+    let k = 0
+    for (let r = 0; r < 4; r++) {
+      const off = r % 2 ? 128 : 0
+      for (let x = -off; x < 512; x += 256) {
+        ctx.fillStyle = shades[k++ % shades.length]
+        ctx.fillRect(x, r * rowH, 256, rowH)
+        // faint veining
+        ctx.strokeStyle = 'rgba(150,155,160,0.25)'
+        ctx.lineWidth = 1
+        for (let v = 0; v < 3; v++) {
+          ctx.beginPath()
+          ctx.moveTo(x + ((k * 37 + v * 61) % 256), r * rowH)
+          ctx.lineTo(x + ((k * 53 + v * 89) % 256), r * rowH + rowH)
+          ctx.stroke()
+        }
+        ctx.strokeStyle = '#a9adb1'
+        ctx.lineWidth = 3
+        ctx.strokeRect(x, r * rowH, 256, rowH)
+      }
+    }
+  }, [w / 1.2, h / 1.0])
+  return (
+    <mesh position={[0, h / 2, 0]} receiveShadow castShadow>
+      <boxGeometry args={[w, h, Math.max(d, 0.01)]} />
+      <meshStandardMaterial map={tex} roughness={0.75} />
+    </mesh>
+  )
+}
+
+export type DeckVariant = 'wood' | 'grass' | 'tile' | 'grey'
 export const DECK_VARIANTS: { id: DeckVariant; label: string }[] = [
   { id: 'wood', label: 'דק עץ שיטה' },
   { id: 'grass', label: 'דשא סינטטי' },
   { id: 'tile', label: 'אריחי מרפסת' },
+  { id: 'grey', label: 'פורצלן אפור כהה (כמו במסירה)' },
 ]
 
 function BalconyFloor({ w, d, h, variant }: { w: number; d: number; h: number; variant: DeckVariant }) {
@@ -229,6 +265,28 @@ function BalconyFloor({ w, d, h, variant }: { w: number; d: number; h: number; v
       for (let i = 0; i < 2600; i++) {
         ctx.fillStyle = ['#5f9d41', '#3f7a2c', '#6aae4a', '#477f30'][i % 4]
         ctx.fillRect(Math.random() * 256, Math.random() * 256, 1.5, 4)
+      }
+    } else if (variant === 'grey') {
+      // dark grey matt porcelain, 50 x 25 cm in straight rows (one texture tile = 1 m)
+      ctx.fillStyle = '#6f7276'
+      ctx.fillRect(0, 0, 256, 256)
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)'
+        ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2)
+      }
+      ctx.strokeStyle = '#4f5256'
+      ctx.lineWidth = 1.5
+      for (let i = 0; i <= 4; i++) {
+        ctx.beginPath()
+        ctx.moveTo(0, i * 64)
+        ctx.lineTo(256, i * 64)
+        ctx.stroke()
+      }
+      for (let i = 0; i <= 2; i++) {
+        ctx.beginPath()
+        ctx.moveTo(i * 128, 0)
+        ctx.lineTo(i * 128, 256)
+        ctx.stroke()
       }
     } else {
       ctx.fillStyle = '#d6cdbd'
@@ -528,7 +586,63 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint, finis
         </group>
       )
     case 'balcony_floor':
-      return <BalconyFloor w={w} d={d} h={h} variant={(['wood', 'grass', 'tile'] as const).find((v) => v === tint) ?? 'wood'} />
+      return <BalconyFloor w={w} d={d} h={h} variant={(['wood', 'grass', 'tile', 'grey'] as const).find((v) => v === tint) ?? 'wood'} />
+    case 'vanity': {
+      // wall-hung white cabinet (two doors) with an integrated ceramic top and basin, chrome mixer, mirror above
+      const carcass = Math.min(0.5, h * 0.6)
+      const bottom = h - 0.03 - carcass
+      const c = tint ?? WHITE
+      const mw = Math.min(w * 0.75, 0.7)
+      return (
+        <group>
+          <Box p={[0, bottom + carcass / 2, -0.01]} s={[w, carcass, d - 0.02]} c={c} r={0.4} />
+          {[-1, 1].map((sx) => (
+            <Box key={sx} p={[(sx * w) / 4, bottom + carcass / 2, d / 2 - 0.01]} s={[w / 2 - 0.006, carcass - 0.01, 0.016]} c={c} r={0.35} />
+          ))}
+          <Box p={[0, h - 0.015, 0]} s={[w + 0.01, 0.03, d + 0.01]} c="#fbfbfa" r={0.2} />
+          <Box p={[0, h + 0.0005, 0.03]} s={[w * 0.66, 0.002, d * 0.6]} c="#e8ecee" r={0.15} cast={false} />
+          <group position={[0, h, -d / 2 + 0.06]} scale={0.55}>
+            <Faucet x={0} y={0} z={0} steel />
+          </group>
+          {/* rectangular frameless mirror on the wall above */}
+          <Box p={[0, h + 0.2 + 0.35, -d / 2 + 0.006]} s={[mw, 0.7, 0.01]} c="#e4eef2" r={0.08} mt={0.05} cast={false} />
+        </group>
+      )
+    }
+    case 'louvre_screen': {
+      // white horizontal aluminium slats between slim posts: the screen that hides the laundry / AC niche
+      const n = Math.max(6, Math.round(h / 0.11))
+      const posts = Math.max(2, Math.round(w / 0.9) + 1)
+      return (
+        <group>
+          {Array.from({ length: posts }, (_, i) => (
+            <Box key={`p${i}`} p={[-w / 2 + 0.02 + ((w - 0.04) * i) / (posts - 1), h / 2, 0]} s={[0.04, h, d]} c="#f1f2f3" r={0.4} />
+          ))}
+          {Array.from({ length: n }, (_, i) => (
+            <mesh key={i} position={[0, (h * (i + 0.5)) / n, 0]} rotation-x={-0.5} castShadow>
+              <boxGeometry args={[w - 0.04, 0.012, Math.min(d, 0.09)]} />
+              <meshStandardMaterial color="#f6f7f8" roughness={0.35} />
+            </mesh>
+          ))}
+        </group>
+      )
+    }
+    case 'glass_railing': {
+      // frameless glass on a low grey stone curb, slim dark cap rail
+      const curb = Math.min(0.15, h * 0.15)
+      return (
+        <group>
+          <Box p={[0, curb / 2, 0]} s={[w, curb, Math.max(d, 0.06)]} c="#8e9196" r={0.6} />
+          <mesh position={[0, curb + (h - curb) / 2, 0]}>
+            <boxGeometry args={[w, h - curb - 0.02, 0.012]} />
+            <meshPhysicalMaterial color="#cfe7ec" transparent opacity={0.28} roughness={0.08} depthWrite={false} />
+          </mesh>
+          <Box p={[0, h - 0.01, 0]} s={[w, 0.02, 0.03]} c="#3a3d42" r={0.4} mt={0.3} />
+        </group>
+      )
+    }
+    case 'stone_cladding':
+      return <StoneCladding w={w} d={d} h={h} />
     default:
       return null
   }

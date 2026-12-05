@@ -22,6 +22,24 @@ export const KITCHEN_PIECES: KitchenPiece[] = [
   { kind: 'wall_shelf', elevationCm: 150 },
 ]
 
+/**
+ * Bathroom, laundry-niche and balcony built-ins (🚿 menu): what the developer fits before handover. Placed by hand they
+ * replace the furnisher's own toilet / vanity / boiler in that room instead of being doubled.
+ */
+export const BUILTIN_PIECES: KitchenPiece[] = [
+  { kind: 'toilet', elevationCm: 0 },
+  { kind: 'vanity', elevationCm: 0 },
+  { kind: 'sink', elevationCm: 0 },
+  { kind: 'shower', elevationCm: 0 },
+  { kind: 'bathtub', elevationCm: 0 },
+  { kind: 'washer', elevationCm: 0 },
+  { kind: 'boiler', elevationCm: 120 },
+  { kind: 'ac_condenser', elevationCm: 0 },
+  { kind: 'louvre_screen', elevationCm: 0 },
+  { kind: 'glass_railing', elevationCm: 0 },
+  { kind: 'stone_cladding', elevationCm: 0 },
+]
+
 /** Fitted-kitchen modules (the pieces a kitchen finish applies to). */
 export const isKitchenModule = (k: FixtureKind | undefined): boolean => k === 'counter' || !!k?.startsWith('kitchen_')
 

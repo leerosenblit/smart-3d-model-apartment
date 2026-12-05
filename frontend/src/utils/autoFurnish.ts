@@ -61,6 +61,10 @@ export const FIXTURES: Record<FixtureKind, FixtureSpec> = {
   wall_band: { kind: 'wall_band', title: 'צבע קיר דו-גווני', w: 300, d: 1, h: 115 },
   balcony_curb: { kind: 'balcony_curb', title: 'מדרגת שיש במרפסת', w: 300, d: 20, h: 18 },
   balcony_floor: { kind: 'balcony_floor', title: 'ריצוף מרפסת דרומית', w: 300, d: 200, h: 3 },
+  vanity: { kind: 'vanity', title: 'ארון אמבטיה תלוי עם מראה', w: 80, d: 46, h: 85 },
+  louvre_screen: { kind: 'louvre_screen', title: 'מסתור כביסה (רפפות)', w: 190, d: 8, h: 250 },
+  glass_railing: { kind: 'glass_railing', title: 'מעקה זכוכית', w: 300, d: 8, h: 110 },
+  stone_cladding: { kind: 'stone_cladding', title: 'חיפוי אבן', w: 300, d: 3, h: 270 },
 }
 
 /**
@@ -1494,6 +1498,19 @@ export function planFurniture(
   const fittings = opts.fittings ?? true
   const keep = opts.keep ?? []
   const handKitchen = keep.some((k) => k.fixture === 'counter' || !!k.fixture?.startsWith('kitchen_'))
+  // built-ins already standing in a room (the real toilet, vanity, boiler...): that room does not get a second one
+  const handKinds = new Map<number, Set<FixtureKind>>()
+  for (const k of keep) {
+    if (!k.fixture) continue
+    const id = roomAt(layout, k.xCm, k.zCm)
+    if (id < 0) continue
+    const set = handKinds.get(id) ?? new Set<FixtureKind>()
+    set.add(k.fixture)
+    // a hand-placed wall-hung vanity stands in for the generated vanity, a shower for the tub and vice versa
+    if (k.fixture === 'vanity') set.add('sink')
+    if (k.fixture === 'shower' || k.fixture === 'bathtub') set.add('shower').add('bathtub')
+    handKinds.set(id, set)
+  }
   const out: Placement[] = []
   let variant = 0
   // exact 3D wall shapes: each wall mesh sticks out half its thickness past both ends
@@ -1582,8 +1599,10 @@ export function planFurniture(
         if (!isEntrance) continue
     }
     variant++
+    const hand = handKinds.get(info.id)
     for (const p of room.placed) {
       if (!fittings && p.fixture && FITTING_KINDS.has(p.fixture.kind)) continue
+      if (p.fixture && hand?.has(p.fixture.kind)) continue
       out.push({
         product: p.product,
         fixture: p.fixture,

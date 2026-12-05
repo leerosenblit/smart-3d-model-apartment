@@ -101,6 +101,9 @@ export type FixtureKind =
   | 'dryer' | 'boiler' | 'ac_condenser' | 'ac_split' | 'ac_grille' | 'soffit' | 'mamad_filter'
   // lighting and wall details: bell pendant, flush dome lamp, small downlight, video intercom, two-tone wall band, balcony marble curb, balcony floor surface
   | 'pendant' | 'ceiling_lamp' | 'downlight' | 'intercom' | 'wall_band' | 'balcony_curb' | 'balcony_floor'
+  // the developer's built-ins seen on site: wall-hung bathroom vanity with its mirror, laundry-niche louvre screen,
+  // frameless glass balcony railing on a stone curb, natural-stone wall cladding
+  | 'vanity' | 'louvre_screen' | 'glass_railing' | 'stone_cladding'
 
 /** Live paint job of a repaintable item (the vintage glass cabinet). `color: null` keeps the original stained oak. */
 /** Look of fitted-kitchen modules (all optional; defaults = cream worktop, short bar handles, composite sink, subway tiles). */

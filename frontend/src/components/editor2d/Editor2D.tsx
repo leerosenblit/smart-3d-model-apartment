@@ -92,6 +92,7 @@ function ItemGlyph({ category, fixture, w, d }: { category: PlacedItem['category
           </g>
         )
       case 'sink':
+      case 'vanity':
         return (
           <g pointerEvents="none">
             <ellipse cx={0} cy={hd * 0.1} rx={hw * 0.62} ry={hd * 0.5} {...soft} />
@@ -109,6 +110,17 @@ function ItemGlyph({ category, fixture, w, d }: { category: PlacedItem['category
         )
       case 'washer':
         return <circle cx={0} cy={0} r={Math.min(w, d) * 0.3} {...soft} />
+      case 'glass_railing':
+        return <path d={`M ${-hw} 0 L ${hw} 0`} stroke="#0e7490" strokeOpacity={0.8} strokeWidth={2} vectorEffect="non-scaling-stroke" pointerEvents="none" />
+      case 'louvre_screen':
+        return (
+          <g pointerEvents="none">
+            {Array.from({ length: Math.max(3, Math.round(w / 15)) }, (_, i) => {
+              const x = -hw + (w * (i + 0.5)) / Math.max(3, Math.round(w / 15))
+              return <path key={i} d={`M ${x - d * 0.4} ${hd} L ${x + d * 0.4} ${-hd}`} {...line} />
+            })}
+          </g>
+        )
     }
   }
   switch (category) {
