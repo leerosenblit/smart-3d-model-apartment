@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   DetectedWall,
   FixtureKind,
+  KitchenFinish,
   ModelState,
   Opening,
   OpeningKind,
@@ -17,7 +18,7 @@ import type {
 import { uid } from '../utils/format'
 import { fitIntoKitchenGap } from '../utils/kitchenGap'
 import { joinStraightWalls, wallDir, wallLength } from '../utils/geometry'
-import { fixtureItem } from '../utils/kitchenPieces'
+import { fixtureItem, isKitchenModule } from '../utils/kitchenPieces'
 
 export const DEFAULT_CEILING_CM = 270
 export const DEFAULT_WALL_THICKNESS_CM = 15
@@ -196,9 +197,11 @@ export interface AppState {
   setItemRotationLive: (id: string, deg: number) => void
   updateItem: (
     id: string,
-    patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint' | 'widthCm' | 'depthCm' | 'heightCm'>>,
+    patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint' | 'widthCm' | 'depthCm' | 'heightCm' | 'finish'>>,
     key?: string,
   ) => void
+  /** Give every fitted-kitchen module the same finish (worktop, handles, sink, tiles) and front colour, in one undo step. */
+  setKitchenFinish: (finish: KitchenFinish, tint?: string) => void
   /** Add a preview-only fixture (e.g. a kitchen module) chosen by the user, and select it. */
   addFixture: (kind: FixtureKind, xCm: number, zCm: number, elevationCm?: number) => string
   /** Mark every placed copy of the given products as bought (or not yet) in one undo step. */
@@ -227,6 +230,12 @@ export interface AppState {
   toast: (message: string, kind?: Toast['kind']) => void
   dismissToast: (id: string) => void
 }
+
+/**
+ * Items that survive re-furnishing with `replace`: the user's own products, and fixtures the user placed by hand
+ * (marked `auto: false`, e.g. kitchen modules from the 🍳 menu). Fixtures without the flag predate it and are rebuilt.
+ */
+export const keptOnReplace = (i: PlacedItem): boolean => !i.auto && (!i.fixture || i.auto === false)
 
 export const useAppStore = create<AppState>((set, get) => ({
   projectId: null,
@@ -302,7 +311,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   addPlacedItems: (items, replace = false) => {
     get().pushHistory()
     // "replace" swaps out what the app placed itself (and the fixtures) but never the user's own hand-picked items
-    set((s) => ({ placedItems: replace ? [...s.placedItems.filter((i) => !i.auto && !i.fixture), ...items] : [...s.placedItems, ...items], selected: null, selectedItemIds: [] }))
+    set((s) => ({ placedItems: replace ? [...s.placedItems.filter(keptOnReplace), ...items] : [...s.placedItems, ...items], selected: null, selectedItemIds: [] }))
   },
   upsertRoomStyle: (index, style, key) => {
     get().pushHistory(key ?? 'roomstyle')
@@ -538,6 +547,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, rotationDeg: ((deg % 360) + 360) % 360 } : i)),
     })),
+  setKitchenFinish: (finish, tint) => {
+    get().pushHistory()
+    set((s) => ({
+      placedItems: s.placedItems.map((i) =>
+        isKitchenModule(i.fixture) ? { ...i, finish: { ...i.finish, ...finish }, ...(tint ? { tint } : {}) } : i,
+      ),
+    }))
+  },
   addFixture: (kind, xCm, zCm, elevationCm = 0) => {
     get().pushHistory()
     const item = fixtureItem(kind, xCm, zCm, elevationCm)

@@ -103,6 +103,17 @@ export type FixtureKind =
   | 'pendant' | 'ceiling_lamp' | 'downlight' | 'intercom' | 'wall_band' | 'balcony_curb' | 'balcony_floor'
 
 /** Live paint job of a repaintable item (the vintage glass cabinet). `color: null` keeps the original stained oak. */
+/** Look of fitted-kitchen modules (all optional; defaults = cream worktop, short bar handles, composite sink, subway tiles). */
+export interface KitchenFinish {
+  /** worktop colour, e.g. grey quartz '#8f8c88' */
+  worktop?: string
+  /** door handles: long vertical bars, short horizontal bars, or none (push-to-open / profile) */
+  handles?: 'vertical' | 'horizontal' | 'none'
+  sink?: 'composite' | 'steel'
+  /** splashback tiles: small subway (15x7.5) or large glossy (60x30) */
+  splash?: 'subway' | 'large'
+}
+
 export interface PaintSettings {
   color: string | null
   /** paint only the carcass and doors, keep the top in natural wood */
@@ -123,6 +134,8 @@ export interface PlacedItem {
   elevationCm?: number
   /** colour for fixtures that come in several (towels, bath mat) */
   tint?: string
+  /** fitted-kitchen modules: worktop colour, handles, sink and tile style */
+  finish?: KitchenFinish
   paint?: PaintSettings
   /** ticked off the shopping list: already bought, so it no longer counts towards what is left to buy */
   purchased?: boolean

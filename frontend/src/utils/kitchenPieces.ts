@@ -22,6 +22,12 @@ export const KITCHEN_PIECES: KitchenPiece[] = [
   { kind: 'wall_shelf', elevationCm: 150 },
 ]
 
+/** Fitted-kitchen modules (the pieces a kitchen finish applies to). */
+export const isKitchenModule = (k: FixtureKind | undefined): boolean => k === 'counter' || !!k?.startsWith('kitchen_')
+
+/** The finish of the kitchen in the photos / video of the Beer Yaakov flat: grey quartz, long bar handles, steel sink. */
+export const GREY_QUARTZ = '#8f8c88'
+
 /** A user-placed (not auto) fixture item at plan point (x, z). */
 export function fixtureItem(kind: FixtureKind, xCm: number, zCm: number, elevationCm = 0): PlacedItem {
   const f = FIXTURES[kind]
@@ -30,6 +36,7 @@ export function fixtureItem(kind: FixtureKind, xCm: number, zCm: number, elevati
     id: uid('item'),
     productId: 0,
     fixture: kind,
+    auto: false, // placed by the user: kept when auto-furnish rebuilds the fixtures
     xCm: Math.round(xCm),
     zCm: Math.round(zCm),
     rotationDeg: 0,

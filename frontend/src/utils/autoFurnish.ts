@@ -1484,10 +1484,16 @@ export function planFurniture(
   openings: Opening[],
   catalog: Catalog,
   owned: OwnedFurniture = {},
-  /** `fittings: false` leaves out what only suits one particular apartment (default: true) */
-  opts: { fittings?: boolean } = {},
+  /**
+   * `fittings: false` leaves out what only suits one particular apartment (default: true).
+   * `keep`: items that stay in the scene (the user's own pieces): nothing is placed on top of them, and when they
+   * include kitchen modules the user has fitted the kitchen by hand, so none is generated.
+   */
+  opts: { fittings?: boolean; keep?: Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'widthCm' | 'depthCm' | 'fixture'>[] } = {},
 ): Placement[] {
   const fittings = opts.fittings ?? true
+  const keep = opts.keep ?? []
+  const handKitchen = keep.some((k) => k.fixture === 'counter' || !!k.fixture?.startsWith('kitchen_'))
   const out: Placement[] = []
   let variant = 0
   // exact 3D wall shapes: each wall mesh sticks out half its thickness past both ends
@@ -1498,6 +1504,7 @@ export function planFurniture(
       const h = w.thicknessCm / 2
       return wallCorners({ ...w, x1: w.x1 - d.x * h, y1: w.y1 - d.y * h, x2: w.x2 + d.x * h, y2: w.y2 + d.y * h })
     })
+    .concat(keep.map((k) => itemCorners(k)))
   // where the doors and windows are, with their heights: wall-mounted things (TV, hooks) must keep clear of them
   const openingZones: WallZone[] = []
   for (const o of openings) {
@@ -1531,7 +1538,7 @@ export function planFurniture(
     if (isEntrance) furnishEntrance(room, owned, entrance!)
     switch (info.kind) {
       case 'living':
-        if (info === openPlanKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
+        if (info === openPlanKitchen && !handKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
         furnishLiving(room, catalog, variant, owned)
         break
       case 'bedroom':
@@ -1561,7 +1568,7 @@ export function planFurniture(
         else furnishWet(room, owned)
         break
       case 'kitchen':
-        if (!furnishKitchenL(room, owned)) furnishKitchen(room, owned)
+        if (!handKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
         {
           const lamp = FIXTURES.ceiling_lamp
           const c = room.repPoint()

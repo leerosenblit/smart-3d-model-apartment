@@ -1,5 +1,5 @@
 import { Edges } from '@react-three/drei'
-import type { FixtureKind } from '../../types'
+import type { FixtureKind, KitchenFinish } from '../../types'
 import { cmToM } from '../../utils/units'
 import { ExtraFixtureMesh } from './FixtureMeshExtra'
 
@@ -15,13 +15,14 @@ interface Props {
   depthCm: number
   heightCm: number
   tint?: string
+  finish?: KitchenFinish
 }
 
 /**
  * Procedural bathroom / utility fixtures for the 3D preview. Local frame matches placed items:
  * origin at bottom-center on the floor, back (against the wall) at -z, front at +z.
  */
-export function FixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Props) {
+export function FixtureMesh({ kind, widthCm, depthCm, heightCm, tint, finish }: Props) {
   const w = m(widthCm)
   const d = m(depthCm)
   const h = m(heightCm)
@@ -302,6 +303,6 @@ export function FixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Props) {
         </group>
       )
     default:
-      return <ExtraFixtureMesh kind={kind} widthCm={widthCm} depthCm={depthCm} heightCm={heightCm} tint={tint} />
+      return <ExtraFixtureMesh kind={kind} widthCm={widthCm} depthCm={depthCm} heightCm={heightCm} tint={tint} finish={finish} />
   }
 }

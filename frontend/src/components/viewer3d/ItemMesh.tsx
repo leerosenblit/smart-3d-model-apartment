@@ -119,7 +119,7 @@ export function ItemMesh({ item }: { item: PlacedItem }) {
       userData={{ itemId: item.id }}
     >
       {item.fixture ? (
-        <FixtureMesh kind={item.fixture} widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} tint={item.tint} />
+        <FixtureMesh kind={item.fixture} widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} tint={item.tint} finish={item.finish} />
       ) : isVintageCabinet(item) ? (
         <VintageCabinet widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} paint={item.paint} />
       ) : isNightstand(item) ? (
