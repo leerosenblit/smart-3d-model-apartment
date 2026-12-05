@@ -97,6 +97,8 @@ export type FixtureKind =
   | 'kitchen_base' | 'kitchen_drawers' | 'kitchen_tower' | 'kitchen_sink' | 'kitchen_dishwasher' | 'kitchen_upper' | 'wall_shelf' | 'kitchen_splash'
   // the worktop left over a free space when an under-counter module is deleted (room for a dishwasher / washer of your own)
   | 'kitchen_gap'
+  // under-counter housing for a built-in oven: plinth, a 60 cm open niche, a rail under the worktop
+  | 'kitchen_oven'
   // fixed building services: tumble dryer, boiler, AC (outdoor unit, mini-split, grille, drywall soffit with linear vent), MAMAD filter unit
   | 'dryer' | 'boiler' | 'ac_condenser' | 'ac_split' | 'ac_grille' | 'soffit' | 'mamad_filter'
   // lighting and wall details: bell pendant, flush dome lamp, small downlight, video intercom, two-tone wall band, balcony marble curb, balcony floor surface

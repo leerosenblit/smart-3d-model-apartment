@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import type { FixtureKind, KitchenFinish } from '../../types'
 import { cmToM } from '../../utils/units'
+import { OVEN_NICHE } from '../../utils/kitchenGap'
 
 // Fitted kitchen units, building services (AC, boiler, MAMAD filter), lights and wall / balcony details.
 // Local frame like every placed item: origin bottom-centre on the floor (or at the elevation), back at -z, front at +z.
@@ -427,6 +428,29 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint, finis
           <Box p={[0, PLINTH_H + body / 2, -0.005]} s={[w - 0.01, body, d - 0.03]} c="#b4b9be" r={0.5} mt={0.15} />
           <Box p={[0, h - TOP_T - 0.04, d / 2 - 0.005]} s={[w - 0.04, 0.07, 0.012]} c={DARK} r={0.3} cast={false} />
           <Box p={[0, PLINTH_H + body * 0.86, d / 2 + 0.01]} s={[w * 0.7, 0.012, 0.014]} c={SILVER} r={0.25} mt={0.8} cast={false} />
+          <Worktop w={w} d={d} h={h} c={worktopC} />
+        </group>
+      )
+    }
+    case 'kitchen_oven': {
+      // housing for a built-in oven: plinth, bottom panel, a 60 cm open niche with a dark back, a rail up to the worktop
+      const n = OVEN_NICHE.kitchen_oven!
+      const nb = m(n.bottom)
+      const nt = m(n.bottom + n.height)
+      const side = 0.018
+      const cd = d - 0.03
+      const cz = -0.005
+      const top = h - TOP_T
+      return (
+        <group>
+          <Box p={[0, PLINTH_H / 2, -0.02]} s={[w - 0.02, PLINTH_H, d - 0.1]} c={plinthC} r={0.5} mt={plinthC === PLINTH ? 0.6 : 0} />
+          {[-1, 1].map((sx) => (
+            <Box key={sx} p={[sx * (w / 2 - side / 2), (PLINTH_H + top) / 2, cz]} s={[side, top - PLINTH_H, cd]} c={door} r={0.6} />
+          ))}
+          <Box p={[0, (PLINTH_H + nb) / 2, cz]} s={[w - 2 * side, nb - PLINTH_H, cd]} c={door} r={0.6} />
+          <Box p={[0, (nt + top) / 2, cz]} s={[w - 2 * side, top - nt, cd]} c={door} r={0.6} />
+          <Box p={[0, (nt + top) / 2, d / 2 - 0.012]} s={[w - 0.006, top - nt - 0.006, 0.018]} c={door} r={0.45} />
+          <Box p={[0, (nb + nt) / 2, -d / 2 + 0.02]} s={[w - 2 * side, nt - nb, 0.01]} c={DARK} r={0.8} cast={false} />
           <Worktop w={w} d={d} h={h} c={worktopC} />
         </group>
       )

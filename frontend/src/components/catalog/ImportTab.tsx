@@ -1,9 +1,20 @@
 import { useState } from 'react'
 import { api } from '../../api/client'
 import { useAppStore } from '../../store/useAppStore'
-import type { Category, IngestResult } from '../../types'
+import type { Category, IngestResult, Product } from '../../types'
 import { CATEGORY_LABELS, CATEGORY_ORDER } from '../../utils/labels'
 import { formatDims, formatIls } from '../../utils/format'
+import { addProductAtCenter } from '../../utils/viewRegistry'
+
+/** Remembered between visits: whether imported products also go straight into the apartment. */
+const PLACE_KEY = 'roomcraft.import.placeInApartment'
+function readPlace(): boolean {
+  try {
+    return localStorage.getItem(PLACE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
 
 const SOURCE_LABELS: Record<string, string> = {
   jsonld: 'JSON-LD',
@@ -32,6 +43,21 @@ export function ImportTab({ onChanged }: { onChanged: () => void }) {
   const [results, setResults] = useState<IngestResult[]>([])
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
+  // also drop each imported product into the apartment (centre of the current view), selected and ready to drag
+  const [place, setPlaceState] = useState(readPlace)
+  const [placed, setPlaced] = useState<Set<number>>(new Set())
+  const setPlace = (v: boolean) => {
+    setPlaceState(v)
+    try {
+      localStorage.setItem(PLACE_KEY, v ? '1' : '0')
+    } catch {
+      /* storage unavailable: keep it for this session only */
+    }
+  }
+  const addToApartment = (p: Product) => {
+    addProductAtCenter(p)
+    setPlaced((s) => new Set(s).add(p.id))
+  }
 
   const importUrls = async () => {
     const list = urls.split(/\r?\n/).map((u) => u.trim()).filter(Boolean)
@@ -41,7 +67,13 @@ export function ImportTab({ onChanged }: { onChanged: () => void }) {
       const res = await api.ingestBatch(list)
       setResults(res)
       const ok = res.filter((r) => r.status !== 'failed').length
-      toast(`יובאו ${ok} מתוך ${res.length} מוצרים`, ok ? 'success' : 'error')
+      setPlaced(new Set())
+      const good = res.filter((r) => r.status !== 'failed' && r.product).map((r) => r.product!)
+      if (place) good.forEach(addToApartment)
+      toast(
+        place && good.length ? `יובאו ${ok} מתוך ${res.length} מוצרים ונוספו לדירה — גררו למקום` : `יובאו ${ok} מתוך ${res.length} מוצרים`,
+        ok ? 'success' : 'error',
+      )
       if (ok) onChanged()
     } catch (e) {
       toast(e instanceof Error ? e.message : 'שגיאת ייבוא', 'error')
@@ -73,7 +105,8 @@ export function ImportTab({ onChanged }: { onChanged: () => void }) {
         height_cm: Number(form.height_cm),
         image_url: form.image_url.trim(),
       })
-      toast(`"${p.title}" נוסף לקטלוג`, 'success')
+      if (place) addToApartment(p)
+      toast(place ? `"${p.title}" נוסף לקטלוג ולדירה` : `"${p.title}" נוסף לקטלוג`, 'success')
       setForm(emptyForm)
       onChanged()
     } catch (e) {
@@ -95,8 +128,12 @@ export function ImportTab({ onChanged }: { onChanged: () => void }) {
           onChange={(e) => setUrls(e.target.value)}
           data-testid="import-urls"
         />
-        <button className="btn btn-primary mt-2 w-full" disabled={busy || !urls.trim()} onClick={importUrls}>
-          {busy ? 'מייבא…' : 'ייבא לקטלוג'}
+        <label className="mt-2 flex items-center gap-1.5 text-xs text-slate-600">
+          <input type="checkbox" checked={place} onChange={(e) => setPlace(e.target.checked)} data-testid="import-place" />
+          להוסיף ישר לדירה (במרכז התצוגה, מוכן לגרירה)
+        </label>
+        <button className="btn btn-primary mt-2 w-full" disabled={busy || !urls.trim()} onClick={importUrls} data-testid="import-go">
+          {busy ? 'מייבא…' : place ? 'ייבא והוסף לדירה' : 'ייבא לקטלוג'}
         </button>
 
         {results.length > 0 && (
@@ -118,6 +155,18 @@ export function ImportTab({ onChanged }: { onChanged: () => void }) {
                       {formatDims(r.product.width_cm, r.product.depth_cm, r.product.height_cm)} ·{' '}
                       {formatIls(r.product.price_ils)}
                       {r.source && <span className="ms-1 text-[10px] opacity-70">({SOURCE_LABELS[r.source] ?? r.source})</span>}
+                      <div className="mt-1">
+                        {placed.has(r.product.id) ? (
+                          <span className="text-[11px] text-emerald-700">✓ בדירה</span>
+                        ) : null}
+                        <button
+                          className="btn btn-primary ms-1 !px-2 !py-0.5 text-[11px]"
+                          onClick={() => addToApartment(r.product!)}
+                          data-testid="import-add-to-apartment"
+                        >
+                          {placed.has(r.product.id) ? '+ עוד אחד' : '+ הוסף לדירה'}
+                        </button>
+                      </div>
                     </div>
                   )
                 )}
@@ -184,7 +233,7 @@ export function ImportTab({ onChanged }: { onChanged: () => void }) {
             <input className="field ltr" placeholder="https://…" value={form.image_url} onChange={(e) => set('image_url', e.target.value)} />
           </div>
           <button className="btn btn-primary w-full" disabled={!valid || saving} onClick={saveManual} data-testid="manual-save">
-            {saving ? 'שומר…' : 'הוסף לקטלוג'}
+            {saving ? 'שומר…' : place ? 'הוסף לקטלוג ולדירה' : 'הוסף לקטלוג'}
           </button>
         </div>
       </section>

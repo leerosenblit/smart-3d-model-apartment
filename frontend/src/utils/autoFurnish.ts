@@ -47,6 +47,7 @@ export const FIXTURES: Record<FixtureKind, FixtureSpec> = {
   wall_shelf: { kind: 'wall_shelf', title: 'מדף צף', w: 45, d: 15, h: 14 },
   kitchen_splash: { kind: 'kitchen_splash', title: 'חיפוי קרמיקה', w: 80, d: 2, h: 60 },
   kitchen_gap: { kind: 'kitchen_gap', title: 'שיש מעל חלל פנוי', w: 60, d: 60, h: 90 },
+  kitchen_oven: { kind: 'kitchen_oven', title: 'ארון לתנור בילט-אין', w: 60, d: 60, h: 90 },
   dryer: { kind: 'dryer', title: 'מייבש כביסה', w: 60, d: 60, h: 85 },
   boiler: { kind: 'boiler', title: 'דוד שמש / חשמל', w: 50, d: 50, h: 130 },
   ac_condenser: { kind: 'ac_condenser', title: 'יחידת מיזוג חיצונית', w: 90, d: 35, h: 70 },

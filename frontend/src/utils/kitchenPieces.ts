@@ -16,6 +16,7 @@ export const KITCHEN_PIECES: KitchenPiece[] = [
   { kind: 'kitchen_drawers', elevationCm: 0 },
   { kind: 'kitchen_sink', elevationCm: 0 },
   { kind: 'kitchen_dishwasher', elevationCm: 0 },
+  { kind: 'kitchen_oven', elevationCm: 0 },
   { kind: 'kitchen_tower', elevationCm: 0 },
   { kind: 'kitchen_upper', elevationCm: 150 },
   { kind: 'kitchen_splash', elevationCm: 90 },

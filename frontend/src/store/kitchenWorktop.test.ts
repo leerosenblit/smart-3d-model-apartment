@@ -76,3 +76,30 @@ describe('putting a dishwasher in the free space', () => {
     expect(st().placedItems.find((i) => i.id === chair)).toMatchObject({ xCm: 705, zCm: 105, rotationDeg: 0 })
   })
 })
+
+describe('putting a built-in oven in its niche', () => {
+  beforeEach(() => {
+    st().resetProject()
+    useAppStore.setState({ placedItems: [fx('housing', 'kitchen_oven', 700), fx('tower', 'kitchen_tower', 400)] })
+  })
+
+  it('sits on the floor of the under-counter niche, not on the kitchen floor', () => {
+    const id = st().addItemFromProduct(product(3, 59.5, 54.6, 59), 710, 120)
+    expect(st().placedItems.find((i) => i.id === id)).toMatchObject({ xCm: 697.3, zCm: 100, rotationDeg: 90, elevationCm: 12 })
+  })
+
+  it('goes into the oven tower at the tower niche height', () => {
+    const id = st().addItemFromProduct(product(4, 59.4, 56.7, 59.5), 400, 110)
+    expect(st().placedItems.find((i) => i.id === id)).toMatchObject({ elevationCm: 45, rotationDeg: 90 })
+  })
+
+  it('a hob on the worktop above does not take the niche; a machine too tall for it is left alone', () => {
+    const hob = st().addItemFromProduct(product(5, 59, 52, 5), 300, 300)
+    st().updateItem(hob, { xCm: 700, zCm: 100, elevationCm: 90 })
+    const oven = st().addItemFromProduct(product(6, 59.5, 55, 59.5), 705, 110)
+    expect(st().placedItems.find((i) => i.id === oven)!.elevationCm).toBe(12)
+    const dw = st().addItemFromProduct(product(7, 60, 60, 84.5), 1000, 1000)
+    st().moveItemLive(dw, 700, 110)
+    expect(st().placedItems.find((i) => i.id === dw)).toMatchObject({ xCm: 700, zCm: 110 })
+  })
+})

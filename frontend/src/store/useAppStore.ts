@@ -32,7 +32,7 @@ export const OPENING_DEFAULTS: Record<OpeningKind, { widthCm: number; heightCm: 
 }
 
 /** Under-counter kitchen modules carry their own slice of worktop: deleting one leaves that slice in place. */
-const WORKTOP_MODULES = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_sink', 'kitchen_dishwasher'])
+const WORKTOP_MODULES = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_sink', 'kitchen_dishwasher', 'kitchen_oven'])
 
 /** The worktop slices left behind when these items are deleted. */
 function keptWorktops(items: PlacedItem[], ids: Set<string>): PlacedItem[] {
