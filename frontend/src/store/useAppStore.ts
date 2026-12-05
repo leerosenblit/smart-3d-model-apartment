@@ -67,21 +67,34 @@ export interface CatalogFilters {
   color: string
 }
 
-const emptyScene = (): SceneState => ({
+const emptyScene = (): SceneState & { northDeg: number } => ({
   ceilingHeightCm: DEFAULT_CEILING_CM,
   walls: [],
   openings: [],
   placedItems: [],
   roomStyles: [],
+  northDeg: 0,
 })
 
-const sceneOf = (s: AppState): SceneState => ({
+const sceneOf = (s: AppState): SceneState & { northDeg: number } => ({
   ceilingHeightCm: s.ceilingHeightCm,
   walls: s.walls,
   openings: s.openings,
   placedItems: s.placedItems,
   roomStyles: s.roomStyles,
+  northDeg: s.northDeg,
 })
+
+export interface SunSettings {
+  on: boolean
+  date: string
+  hour: number
+}
+
+function todayIso(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 
@@ -107,6 +120,10 @@ export interface AppState {
   openings: Opening[]
   placedItems: PlacedItem[]
   roomStyles: RoomStyle[]
+  /** plan orientation: north is this many degrees clockwise from the plan's up */
+  northDeg: number
+  /** sun simulation in the 3D view (view state, not saved): on/off, local date (YYYY-MM-DD) and clock hour */
+  sun: SunSettings
 
   // ui
   selected: Selection
@@ -176,6 +193,8 @@ export interface AppState {
   redo: () => void
 
   setCeilingHeight: (cm: number) => void
+  setNorthDeg: (deg: number) => void
+  setSun: (patch: Partial<SunSettings>) => void
   addWalls: (walls: Omit<Wall, 'id'>[]) => string[]
   updateWall: (id: string, patch: Partial<Omit<Wall, 'id'>>, key?: string) => void
   removeWall: (id: string) => void
@@ -251,6 +270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   scaleEstimated: false,
 
   ...emptyScene(),
+  sun: { on: false, date: todayIso(), hour: 10 },
 
   selected: null, selectedItemIds: [],
   tool: 'select',
@@ -367,6 +387,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
   },
 
+  setNorthDeg: (deg) => {
+    get().pushHistory('north')
+    set({ northDeg: ((Math.round(deg) % 360) + 360) % 360 })
+  },
+  setSun: (patch) => set((s) => ({ sun: { ...s.sun, ...patch } })),
   setCeilingHeight: (cm) => {
     get().pushHistory('ceiling')
     set({ ceilingHeightCm: Math.max(150, Math.min(600, cm || DEFAULT_CEILING_CM)) })
@@ -674,6 +699,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       pixelsPerCm: p.pixels_per_cm,
       scaleEstimated: false,
       ceilingHeightCm: p.scene.ceilingHeightCm ?? DEFAULT_CEILING_CM,
+      northDeg: p.scene.northDeg ?? 0,
       walls,
       openings,
       placedItems: p.scene.placedItems ?? [],

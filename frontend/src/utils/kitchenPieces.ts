@@ -41,6 +41,15 @@ export const BUILTIN_PIECES: KitchenPiece[] = [
   { kind: 'stone_cladding', elevationCm: 0 },
 ]
 
+/** Electrical points (⚡ menu): the usual mounting heights; a socket above a worktop goes at 105 cm. */
+export const ELECTRIC_PIECES: KitchenPiece[] = [
+  { kind: 'socket', elevationCm: 30 },
+  { kind: 'switch', elevationCm: 105 },
+  { kind: 'data_point', elevationCm: 30 },
+]
+
+export const isElectricPoint = (k: FixtureKind | undefined): boolean => k === 'socket' || k === 'switch' || k === 'data_point'
+
 /** Fitted-kitchen modules (the pieces a kitchen finish applies to). */
 export const isKitchenModule = (k: FixtureKind | undefined): boolean => k === 'counter' || !!k?.startsWith('kitchen_')
 

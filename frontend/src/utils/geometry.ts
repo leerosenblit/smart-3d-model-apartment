@@ -315,7 +315,9 @@ export function computeClearances(item: PlacedItem, scene: Pick<SceneState, 'wal
   ]
   const obstacles: { poly: Point[]; target: 'wall' | 'item' }[] = [
     ...solidWalls(scene.walls).map((w) => ({ poly: wallCorners(w), target: 'wall' as const })),
-    ...scene.placedItems.filter((o) => o.id !== item.id).map((o) => ({ poly: itemCorners(o), target: 'item' as const })),
+    ...scene.placedItems
+      .filter((o) => o.id !== item.id && o.fixture !== 'socket' && o.fixture !== 'switch' && o.fixture !== 'data_point')
+      .map((o) => ({ poly: itemCorners(o), target: 'item' as const })),
   ]
   const out: Clearance[] = []
   for (const s of sides) {

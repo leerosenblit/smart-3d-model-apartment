@@ -667,6 +667,42 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint, finis
     }
     case 'stone_cladding':
       return <StoneCladding w={w} d={d} h={h} />
+    case 'socket':
+      // white plate with the round recess of an Israeli (type H) outlet and its three pin holes
+      return (
+        <group>
+          <Box p={[0, h / 2, 0]} s={[w, h, d]} c="#f7f7f5" r={0.35} cast={false} />
+          <mesh position={[0, h / 2, d / 2 + 0.0005]} rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[Math.min(w, h) * 0.32, Math.min(w, h) * 0.32, 0.002, 20]} />
+            <meshStandardMaterial color="#e4e4e1" roughness={0.5} />
+          </mesh>
+          {[
+            [-0.008, 0.006],
+            [0.008, 0.006],
+            [0, -0.008],
+          ].map(([x, y], i) => (
+            <Box key={i} p={[x, h / 2 + y, d / 2 + 0.0015]} s={[0.003, 0.005, 0.001]} c={DARK} r={0.8} cast={false} />
+          ))}
+        </group>
+      )
+    case 'switch':
+      return (
+        <group>
+          <Box p={[0, h / 2, 0]} s={[w, h, d]} c="#f7f7f5" r={0.35} cast={false} />
+          <Box p={[0, h / 2, d / 2 + 0.002]} s={[w * 0.55, h * 0.6, 0.004]} c="#ecece9" r={0.3} cast={false} />
+        </group>
+      )
+    case 'data_point':
+      return (
+        <group>
+          <Box p={[0, h / 2, 0]} s={[w, h, d]} c="#f7f7f5" r={0.35} cast={false} />
+          <mesh position={[-w * 0.18, h / 2, d / 2 + 0.0005]} rotation-x={Math.PI / 2}>
+            <cylinderGeometry args={[w * 0.1, w * 0.1, 0.002, 14]} />
+            <meshStandardMaterial color="#9aa0a6" roughness={0.4} metalness={0.3} />
+          </mesh>
+          <Box p={[w * 0.2, h / 2, d / 2 + 0.0008]} s={[w * 0.22, h * 0.2, 0.001]} c={DARK} r={0.8} cast={false} />
+        </group>
+      )
     default:
       return null
   }

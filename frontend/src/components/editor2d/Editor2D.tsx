@@ -33,6 +33,8 @@ import { roomHighlightUrl } from '../../utils/floorTexture'
 import { balconyRailings, parseRoomKey, roomAt, roomKey } from '../../utils/rooms'
 import { autoDetectWalls } from '../../utils/autoDetect'
 import { Toolbar2D } from './Toolbar2D'
+import { hiddenPoints } from '../../utils/electric'
+import { isElectricPoint } from '../../utils/kitchenPieces'
 
 const GRID_STEP = 5
 const BRAND = '#2f7de1'
@@ -659,6 +661,8 @@ export function Editor2D() {
   const k = view.k
   const sel = selected
   const railings = useMemo(() => (floor ? balconyRailings(floor.layout) : []), [floor])
+  // sockets / switches that a piece of furniture stands in front of: drawn in red
+  const hiddenBy = useMemo(() => hiddenPoints(placedItems), [placedItems])
   const floorUrl = useMemo(() => (floor ? floor.canvas.toDataURL('image/png') : null), [floor])
   const selRoomId = useMemo(() => {
     if (!floor || sel?.type !== 'room') return -1
@@ -993,6 +997,7 @@ export function Editor2D() {
 
             {/* placed items */}
             {placedItems.map((it) => {
+              if (isElectricPoint(it.fixture)) return null // drawn on top, at a readable size (below)
               const isSel = (sel?.type === 'item' && sel.id === it.id) || groupIds.includes(it.id)
               const color = CATEGORY_COLORS[it.category] ?? '#90a4ae'
               const ms = modelStates[it.productId]
@@ -1050,6 +1055,41 @@ export function Editor2D() {
                       />
                     </>
                   )}
+                </g>
+              )
+            })}
+
+            {/* electrical points: fixed-size symbols on top of the furniture, red when something stands in front */}
+            {placedItems.map((it) => {
+              if (!isElectricPoint(it.fixture)) return null
+              const isSel = (sel?.type === 'item' && sel.id === it.id) || groupIds.includes(it.id)
+              const blocker = hiddenBy.get(it.id)
+              const r = px(6.5)
+              const stroke = isSel ? BRAND : blocker ? '#dc2626' : '#334155'
+              const common = { stroke, strokeWidth: isSel ? 2.5 : 1.6, vectorEffect: 'non-scaling-stroke' as const }
+              return (
+                <g
+                  key={it.id}
+                  transform={`translate(${it.xCm} ${it.zCm}) rotate(${it.rotationDeg})`}
+                  style={{ pointerEvents: interactive ? 'all' : 'none', cursor: interactive ? 'move' : 'default' }}
+                  onPointerDown={(e) => startItemDrag(e, it)}
+                  data-testid={blocker ? 'point-2d-hidden' : 'point-2d'}
+                >
+                  <title>{`${it.title} · ${it.elevationCm ?? 0} ס"מ מהרצפה${blocker ? ` · מוסתר ע"י ${blocker}` : ''}`}</title>
+                  {blocker && <circle r={r * 1.9} fill="#dc2626" fillOpacity={0.18} stroke="none" />}
+                  {it.fixture === 'socket' && (
+                    <>
+                      <circle r={r} fill="#fff" {...common} />
+                      <path d={`M ${-r} 0 A ${r} ${r} 0 0 1 ${r} 0 Z`} fill={stroke} fillOpacity={0.75} stroke="none" />
+                    </>
+                  )}
+                  {it.fixture === 'switch' && (
+                    <>
+                      <circle r={r * 0.8} fill="#fff" {...common} />
+                      <path d={`M ${-r * 0.5} ${r * 0.5} L ${r * 0.9} ${-r * 0.9}`} fill="none" {...common} />
+                    </>
+                  )}
+                  {it.fixture === 'data_point' && <path d={`M 0 ${-r} L ${r} ${r * 0.8} L ${-r} ${r * 0.8} Z`} fill="#fff" {...common} />}
                 </g>
               )
             })}

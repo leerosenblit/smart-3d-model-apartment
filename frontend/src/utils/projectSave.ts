@@ -21,6 +21,7 @@ export function projectBody(s: AppState): Body {
       openings: s.openings,
       placedItems: s.placedItems,
       roomStyles: s.roomStyles,
+      northDeg: s.northDeg,
     },
   }
 }
@@ -152,4 +153,34 @@ export async function restoreLastProject(): Promise<void> {
     }
   }
   // still unreachable: keep the remembered id so the next reload tries again
+}
+
+/**
+ * After fixing the walls of one option (say, after measuring the flat), give every other option of the plan the same
+ * walls, openings, room names / floors, ceiling height, north and floorplan. Their furniture is left as it is.
+ * Returns how many options were updated.
+ */
+export async function applyLayoutToOptions(ids: number[]): Promise<number> {
+  await flushSave()
+  const s = useAppStore.getState()
+  let n = 0
+  for (const id of ids) {
+    if (id === s.projectId) continue
+    const p = await api.getProject(id)
+    await api.updateProject(id, {
+      name: p.name,
+      floorplan_image_url: s.floorplanUrl,
+      pixels_per_cm: s.pixelsPerCm,
+      scene: {
+        ...p.scene,
+        ceilingHeightCm: s.ceilingHeightCm,
+        walls: s.walls,
+        openings: s.openings,
+        roomStyles: s.roomStyles,
+        northDeg: s.northDeg,
+      },
+    })
+    n++
+  }
+  return n
 }

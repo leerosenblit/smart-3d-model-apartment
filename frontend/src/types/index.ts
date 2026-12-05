@@ -106,6 +106,8 @@ export type FixtureKind =
   // the developer's built-ins seen on site: wall-hung bathroom vanity with its mirror, laundry-niche louvre screen,
   // frameless glass balcony railing on a stone curb, natural-stone wall cladding
   | 'vanity' | 'louvre_screen' | 'glass_railing' | 'stone_cladding'
+  // electrical points on the walls: double socket, light switch, TV / data outlet
+  | 'socket' | 'switch' | 'data_point'
 
 /** Live paint job of a repaintable item (the vintage glass cabinet). `color: null` keeps the original stained oak. */
 /** Look of fitted-kitchen modules (all optional; defaults = cream worktop, short bar handles, composite sink, subway tiles). */
@@ -202,6 +204,8 @@ export interface SceneState {
   openings: Opening[]
   placedItems: PlacedItem[]
   roomStyles: RoomStyle[]
+  /** where north is on the plan: degrees clockwise from the plan's "up" (0 = up is north); for the sun simulation */
+  northDeg?: number
 }
 
 export interface ProjectSummary {

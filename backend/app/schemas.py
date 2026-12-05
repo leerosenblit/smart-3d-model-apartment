@@ -82,6 +82,8 @@ class Scene(BaseModel):
     openings: list[dict[str, Any]] = Field(default_factory=list)
     placedItems: list[dict[str, Any]] = Field(default_factory=list)
     roomStyles: list[dict[str, Any]] = Field(default_factory=list)
+    # where north is on the plan, degrees clockwise from the plan's up (sun simulation)
+    northDeg: float = 0
 
 
 class ProjectCreate(BaseModel):

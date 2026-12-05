@@ -12,7 +12,7 @@ from sqlmodel import Session, select
 from .config import get_settings
 from .db import get_engine, init_db
 from .models import Product
-from .routers import clip, floorplans, generation, products, projects
+from .routers import clip, floorplans, generation, products, projects, sheets
 from .services.catalog_snapshot import import_catalog
 from .services.seed_data import seed_products
 
@@ -67,6 +67,7 @@ def create_app() -> FastAPI:
     app.include_router(generation.router)
     app.include_router(projects.router)
     app.include_router(floorplans.router)
+    app.include_router(sheets.router)
     app.mount("/static", StaticFiles(directory=str(settings.storage_path)), name="static")
     return app
 

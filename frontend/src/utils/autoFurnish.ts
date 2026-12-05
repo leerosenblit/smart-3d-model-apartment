@@ -66,6 +66,9 @@ export const FIXTURES: Record<FixtureKind, FixtureSpec> = {
   louvre_screen: { kind: 'louvre_screen', title: 'מסתור כביסה (רפפות)', w: 190, d: 8, h: 250 },
   glass_railing: { kind: 'glass_railing', title: 'מעקה זכוכית', w: 300, d: 8, h: 110 },
   stone_cladding: { kind: 'stone_cladding', title: 'חיפוי אבן', w: 300, d: 3, h: 270 },
+  socket: { kind: 'socket', title: 'שקע חשמל', w: 8, d: 1.5, h: 8 },
+  switch: { kind: 'switch', title: 'מתג תאורה', w: 8, d: 1.5, h: 8 },
+  data_point: { kind: 'data_point', title: 'נקודת טלוויזיה / תקשורת', w: 8, d: 1.5, h: 8 },
 }
 
 /**
@@ -1522,7 +1525,8 @@ export function planFurniture(
       const h = w.thicknessCm / 2
       return wallCorners({ ...w, x1: w.x1 - d.x * h, y1: w.y1 - d.y * h, x2: w.x2 + d.x * h, y2: w.y2 + d.y * h })
     })
-    .concat(keep.map((k) => itemCorners(k)))
+    // wall sockets and switches are flat on the wall: furniture may stand in front of them
+    .concat(keep.filter((k) => k.fixture !== 'socket' && k.fixture !== 'switch' && k.fixture !== 'data_point').map((k) => itemCorners(k)))
   // where the doors and windows are, with their heights: wall-mounted things (TV, hooks) must keep clear of them
   const openingZones: WallZone[] = []
   for (const o of openings) {

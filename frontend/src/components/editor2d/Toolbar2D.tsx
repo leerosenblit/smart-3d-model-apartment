@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
 import type { FixtureKind, Tool } from '../../types'
 import { FIXTURES } from '../../utils/autoFurnish'
-import { BUILTIN_PIECES, KITCHEN_PIECES, type KitchenPiece } from '../../utils/kitchenPieces'
+import { BUILTIN_PIECES, ELECTRIC_PIECES, KITCHEN_PIECES, type KitchenPiece } from '../../utils/kitchenPieces'
 import { autoDetectWalls } from '../../utils/autoDetect'
 import { regenerateModel } from '../../hooks/useModelGeneration'
 import { furnishApartment } from '../../utils/furnishApartment'
@@ -57,8 +57,7 @@ export function Toolbar2D({
   const setVisible = useAppStore((s) => s.setFloorplanVisible)
   const toast = useAppStore((s) => s.toast)
   const [detecting, setDetecting] = useState(false)
-  const [kitchenOpen, setKitchenOpen] = useState(false)
-  const [builtinOpen, setBuiltinOpen] = useState(false)
+  const [menu, setMenu] = useState<'kitchen' | 'builtin' | 'electric' | null>(null)
 
   const detectWalls = async () => {
     const st = useAppStore.getState()
@@ -97,14 +96,11 @@ export function Toolbar2D({
 
       <PieceMenu
         label="🍳 מטבח"
-        title="יחידות מטבח (ארונות, משטח, כיור, מדיח, עמוד תנור, ארון עליון, חיפוי) — תצוגה בלבד, לא בתקציב"
+        title="יחידות מטבח (ארונות, משטח, כיור, מדיח, ארון לתנור, עמוד תנור, ארון עליון, חיפוי) — תצוגה בלבד, לא בתקציב"
         testId="kitchen-menu"
         pieces={KITCHEN_PIECES}
-        open={kitchenOpen}
-        setOpen={(v) => {
-          setKitchenOpen(v)
-          if (v) setBuiltinOpen(false)
-        }}
+        open={menu === 'kitchen'}
+        setOpen={(v) => setMenu(v ? 'kitchen' : null)}
         onAdd={onAddKitchenPiece}
       />
       <PieceMenu
@@ -112,12 +108,19 @@ export function Toolbar2D({
         title="מה שהקבלן מתקין: אסלה, ארון אמבטיה, מקלחון, אמבטיה, דוד, מזגן, מסתור כביסה, מעקה זכוכית, חיפוי אבן — תצוגה בלבד, לא בתקציב"
         testId="builtin-menu"
         pieces={BUILTIN_PIECES}
-        open={builtinOpen}
-        setOpen={(v) => {
-          setBuiltinOpen(v)
-          if (v) setKitchenOpen(false)
-        }}
+        open={menu === 'builtin'}
+        setOpen={(v) => setMenu(v ? 'builtin' : null)}
         onAdd={onAddKitchenPiece}
+      />
+      <PieceMenu
+        label="⚡ חשמל"
+        title="שקעים, מתגים ונקודות טלוויזיה/תקשורת על הקירות — רהיט שמסתיר שקע מסומן באדום"
+        testId="electric-menu"
+        pieces={ELECTRIC_PIECES}
+        open={menu === 'electric'}
+        setOpen={(v) => setMenu(v ? 'electric' : null)}
+        onAdd={onAddKitchenPiece}
+        note="נוסף במרכז התצוגה · גררו לקיר (נצמד אליו) · את הגובה משנים בפאנל"
       />
 
       {tool === 'column' && (
@@ -285,7 +288,9 @@ function PieceMenu({
   open,
   setOpen,
   onAdd,
+  note = 'נוסף במרכז התצוגה · גררו למקום, סובבו ושנו מידות בפאנל',
 }: {
+  note?: string
   label: string
   title: string
   testId: string
@@ -317,7 +322,7 @@ function PieceMenu({
               </span>
             </button>
           ))}
-          <div className="px-2 pb-1 pt-1.5 text-[10px] text-slate-500">נוסף במרכז התצוגה · גררו למקום, סובבו ושנו מידות בפאנל</div>
+          <div className="px-2 pb-1 pt-1.5 text-[10px] text-slate-500">{note}</div>
         </div>
       )}
     </div>

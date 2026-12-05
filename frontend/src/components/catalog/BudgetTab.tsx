@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useAppStore } from '../../store/useAppStore'
 import { CATEGORY_LABELS } from '../../utils/labels'
-import { buildBom, bomToCsv, downloadCsv } from '../../utils/csv'
+import { buildBom, bomToCsv, bomToSheet, downloadCsv } from '../../utils/csv'
+import { api } from '../../api/client'
+import { CATEGORY_LABELS as CAT } from '../../utils/labels'
 import type { BomLine } from '../../utils/csv'
 import { formatDims, formatIls } from '../../utils/format'
 import { ProductThumb } from './ProductCard'
@@ -60,6 +62,78 @@ function BomCard({ line: l }: { line: BomLine }) {
           {l.purchased ? '↩ החזר לרשימה' : '✓ נקנה'}
         </button>
       </div>
+    </div>
+  )
+}
+
+const SHEET_KEY = 'roomcraft.sheets'
+type SheetSettings = { url: string; token: string; sheet: string }
+function readSheetSettings(): SheetSettings {
+  try {
+    return { url: '', token: '', sheet: 'RoomCraft', ...JSON.parse(localStorage.getItem(SHEET_KEY) ?? '{}') }
+  } catch {
+    return { url: '', token: '', sheet: 'RoomCraft' }
+  }
+}
+
+/** Optional: send the shopping list to a tab of the user's own Google Sheet (see docs/google-sheets-sync.md). */
+function SheetSync({ lines, project }: { lines: ReturnType<typeof buildBom>; project: string }) {
+  const toast = useAppStore((s) => s.toast)
+  const [open, setOpen] = useState(false)
+  const [cfg, setCfg] = useState(readSheetSettings)
+  const [busy, setBusy] = useState(false)
+  const [lastUrl, setLastUrl] = useState<string | null>(null)
+  const update = (patch: Partial<SheetSettings>) => {
+    const next = { ...cfg, ...patch }
+    setCfg(next)
+    try {
+      localStorage.setItem(SHEET_KEY, JSON.stringify(next))
+    } catch {
+      /* storage unavailable: settings last for this session */
+    }
+  }
+  const push = async () => {
+    setBusy(true)
+    try {
+      const t = bomToSheet(lines.map((l) => ({ ...l, category: CAT[l.category as keyof typeof CAT] ?? l.category })))
+      const r = await api.pushSheet({ url: cfg.url.trim(), token: cfg.token, sheet: cfg.sheet.trim() || 'RoomCraft', header: [...t.header, 'אפשרות'], rows: t.rows.map((row) => [...row, project]) })
+      if (r.ok) {
+        setLastUrl(r.sheet_url)
+        toast(`נשלחו ${r.rows} שורות ללשונית "${cfg.sheet || 'RoomCraft'}" בגיליון`, 'success')
+      } else toast(r.error ?? 'השליחה נכשלה', 'error')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'השליחה נכשלה', 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mt-2 rounded-lg border border-slate-200">
+      <button className="flex w-full items-center justify-between px-2 py-1.5 text-xs font-semibold text-slate-600" onClick={() => setOpen((v) => !v)} data-testid="sheet-toggle">
+        <span>📤 Google Sheets (אופציונלי)</span>
+        <span>{open ? '▾' : '◂'}</span>
+      </button>
+      {open && (
+        <div className="space-y-1.5 border-t border-slate-200 p-2 text-xs">
+          <p className="text-[11px] text-slate-500">
+            שולח את רשימת הקניות (כולל מה שנקנה) ללשונית נפרדת בגיליון שלכם — הלשונית נכתבת מחדש בכל שליחה, שאר הגיליון לא נוגע. ההגדרה חד-פעמית: מדביקים סקריפט קצר בגיליון ופורסים אותו
+            (הוראות ב-docs/google-sheets-sync.md).
+          </p>
+          <input className="field ltr !py-1" placeholder="https://script.google.com/macros/s/…/exec" value={cfg.url} onChange={(e) => update({ url: e.target.value })} data-testid="sheet-url" />
+          <div className="flex gap-1">
+            <input className="field !py-1" placeholder="שם הלשונית" value={cfg.sheet} onChange={(e) => update({ sheet: e.target.value })} />
+            <input className="field ltr !py-1" placeholder="קוד סודי (אם הגדרתם)" value={cfg.token} onChange={(e) => update({ token: e.target.value })} />
+          </div>
+          <button className="btn btn-primary w-full" disabled={busy || !cfg.url.trim() || !lines.length} onClick={push} data-testid="sheet-push">
+            {busy ? 'שולח…' : 'שלח לגיליון'}
+          </button>
+          {lastUrl && (
+            <a className="block text-brand-600 underline" href={lastUrl} target="_blank" rel="noreferrer">
+              פתח את הגיליון ↗
+            </a>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -140,6 +214,7 @@ export function BudgetTab() {
             ✓ סמן הכול כנקנה
           </button>
         </div>
+        <SheetSync lines={all} project={name} />
       </div>
     </div>
   )

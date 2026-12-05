@@ -9,7 +9,8 @@ import { formatCm, formatDims, formatIls } from '../../utils/format'
 import { FLOOR_MATERIALS, swatchUrl } from '../../utils/floorMaterials'
 import { ROOM_KINDS, ROOM_KIND_ORDER } from '../../utils/roomKinds'
 import type { FixtureKind, KitchenFinish, PlacedItem, RoomKind } from '../../types'
-import { GREY_QUARTZ, isKitchenModule } from '../../utils/kitchenPieces'
+import { GREY_QUARTZ, isElectricPoint, isKitchenModule } from '../../utils/kitchenPieces'
+import { hiddenPoints, pointsHiddenBy } from '../../utils/electric'
 import { DECK_VARIANTS } from '../viewer3d/FixtureMeshExtra'
 import { parseRoomKey, roomAt } from '../../utils/rooms'
 
@@ -111,6 +112,10 @@ export function SelectionPanel() {
     [item, walls, items],
   )
 
+  // electrical points this piece stands in front of / the piece standing in front of this point
+  const covers = useMemo(() => (item && !isElectricPoint(item.fixture) ? pointsHiddenBy(item, items) : []), [item, items])
+  const coveredBy = useMemo(() => (item && isElectricPoint(item.fixture) ? hiddenPoints(items).get(item.id) : undefined), [item, items])
+
   const resolvedRoom = (() => {
     if (!floor || selected?.type !== 'room') return undefined
     const p = parseRoomKey(selected.id)
@@ -137,6 +142,11 @@ export function SelectionPanel() {
               <span className="text-xs font-semibold text-brand-700">{formatIls(item.priceIls)}</span>
             )}
           </div>
+          {(covers.length > 0 || coveredBy) && (
+            <div className="rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-700" data-testid="hides-point">
+              ⚡ {coveredBy ? `מוסתר ע"י ${coveredBy}` : `מסתיר ${covers.map((c) => c.title).join(', ')}`}
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-2">
             <button className="btn" onClick={() => st().rotateItem90(item.id)} data-testid="rotate90">
               ⟳ 90°
