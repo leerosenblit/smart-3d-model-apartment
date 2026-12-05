@@ -85,20 +85,25 @@ function useFullscreen(root: React.RefObject<HTMLElement | null>) {
   return { active, toggle }
 }
 
+/** Arrow key -> plan direction (x right, z down, as the 2D plan shows it). */
+const NUDGE: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+
 function useShortcuts(toggleFullscreen: () => void, exitFull?: () => void) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return
       const st = useAppStore.getState()
       const mod = e.ctrlKey || e.metaKey
-      if (mod && e.key.toLowerCase() === 'z') {
+      // letters by physical key: with a Hebrew layout Ctrl+Z arrives as e.key "ז"
+      const letter = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase()
+      if (mod && letter === 'z') {
         e.preventDefault()
         if (e.shiftKey) st.redo()
         else st.undo()
-      } else if (mod && e.key.toLowerCase() === 'y') {
+      } else if (mod && letter === 'y') {
         e.preventDefault()
         st.redo()
-      } else if (mod && e.key.toLowerCase() === 'd') {
+      } else if (mod && letter === 'd') {
         e.preventDefault()
         if (st.selected?.type === 'item') st.duplicateItem(st.selected.id)
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -106,10 +111,16 @@ function useShortcuts(toggleFullscreen: () => void, exitFull?: () => void) {
           e.preventDefault()
           st.deleteSelected()
         }
-      } else if (!mod && e.key.toLowerCase() === 'f') {
+      } else if (!mod && letter === 'f') {
         toggleFullscreen()
-      } else if (!mod && e.key.toLowerCase() === 'r') {
+      } else if (!mod && letter === 'r') {
         if (st.selected?.type === 'item') st.rotateItem90(st.selected.id)
+      } else if (e.key in NUDGE && !mod && !e.defaultPrevented && st.selected?.type === 'item') {
+        // arrows move the selection slowly: 1 cm a press, 10 cm with Shift (walk mode has already taken them)
+        e.preventDefault()
+        const [dx, dz] = NUDGE[e.key]
+        const step = e.shiftKey ? 10 : 1
+        st.nudgeSelected(dx * step, dz * step)
       } else if (e.key === 'Escape') {
         st.setSelected(null)
         if (exitFull) exitFull()

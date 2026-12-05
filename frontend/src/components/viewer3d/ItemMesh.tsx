@@ -5,11 +5,12 @@ import { useThree } from '@react-three/fiber'
 import { Edges, Html, useGLTF } from '@react-three/drei'
 import { useAppStore } from '../../store/useAppStore'
 import type { PlacedItem } from '../../types'
-import { isVintageCabinet } from '../../utils/customModels'
+import { isNightstand, isVintageCabinet } from '../../utils/customModels'
 import { CATEGORY_COLORS } from '../../utils/labels'
 import { normalizeGlbModel } from '../../utils/normalizeGlbModel'
 import { cmToM, deg2rad } from '../../utils/units'
 import { FixtureMesh } from './FixtureMesh'
+import { Nightstand } from './Nightstand'
 import { VintageCabinet } from './VintageCabinet'
 import { drag3d, rayToFloorCm, walkState } from './floor'
 
@@ -121,6 +122,8 @@ export function ItemMesh({ item }: { item: PlacedItem }) {
         <FixtureMesh kind={item.fixture} widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} tint={item.tint} />
       ) : isVintageCabinet(item) ? (
         <VintageCabinet widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} paint={item.paint} />
+      ) : isNightstand(item) ? (
+        <Nightstand widthCm={item.widthCm} depthCm={item.depthCm} heightCm={item.heightCm} paint={item.paint} />
       ) : ready ? (
         <ModelBoundary fallback={<Placeholder item={item} status="failed" />}>
           <Suspense fallback={<Placeholder item={item} status="generating" />}>

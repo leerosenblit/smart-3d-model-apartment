@@ -1,21 +1,22 @@
 import { useAppStore } from '../../store/useAppStore'
 import type { PaintSettings, PlacedItem } from '../../types'
-import { DEFAULT_PAINT, HARDWARE_FINISHES, PAINT_PRESETS } from '../../utils/customModels'
+import { HARDWARE_FINISHES } from '../../utils/customModels'
+import type { PaintOptions } from '../../utils/customModels'
 
 const HEX = /^#[0-9a-fA-F]{6}$/
 
-/** Live repaint controls for the vintage glass cabinet: presets, custom colour, two-tone and hardware finish. */
-export function PaintPanel({ item }: { item: PlacedItem }) {
-  const paint: PaintSettings = item.paint ?? DEFAULT_PAINT
+/** Live repaint controls for a repaintable piece: presets, custom colour, its extra choices and hardware finish. */
+export function PaintPanel({ item, options }: { item: PlacedItem; options: PaintOptions }) {
+  const paint: PaintSettings = { ...options.defaults, ...item.paint }
   const set = (patch: Partial<PaintSettings>) =>
     useAppStore.getState().updateItem(item.id, { paint: { ...paint, ...patch } }, `paint:${item.id}`)
   const custom = paint.color ?? '#9aab8c'
 
   return (
     <div className="space-y-2 border-t border-slate-200 pt-2" data-testid="paint-panel">
-      <div className="label">צבע הארונית</div>
+      <div className="label">{options.heading}</div>
       <div className="flex flex-wrap gap-1.5">
-        {PAINT_PRESETS.map((p) => {
+        {options.presets.map((p) => {
           const active = p.color === paint.color
           return (
             <button
@@ -27,10 +28,7 @@ export function PaintPanel({ item }: { item: PlacedItem }) {
               }`}
               data-testid={`paint-${p.color ?? 'oak'}`}
             >
-              <span
-                className="h-4 w-4 rounded-full border border-slate-300"
-                style={{ background: p.color ?? 'linear-gradient(135deg,#8a5a2b,#5b3416)' }}
-              />
+              <span className="h-4 w-4 rounded-full border border-slate-300" style={{ background: p.color ?? options.originalSwatch }} />
               {p.name}
             </button>
           )
@@ -59,16 +57,18 @@ export function PaintPanel({ item }: { item: PlacedItem }) {
           }}
           data-testid="paint-hex"
         />
-        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-          <input
-            type="checkbox"
-            checked={paint.twoTone}
-            disabled={paint.color === null}
-            onChange={(e) => set({ twoTone: e.target.checked })}
-            data-testid="paint-twotone"
-          />
-          שני גוונים (משטח עליון בעץ טבעי)
-        </label>
+        {options.toggles.map((t) => (
+          <label key={t.key} className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+            <input
+              type="checkbox"
+              checked={!!paint[t.key]}
+              disabled={paint.color === null}
+              onChange={(e) => set({ [t.key]: e.target.checked })}
+              data-testid="paint-twotone"
+            />
+            {t.label}
+          </label>
+        ))}
         <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
           גימור פרזול
           <select
@@ -77,17 +77,51 @@ export function PaintPanel({ item }: { item: PlacedItem }) {
             onChange={(e) => set({ hardware: e.target.value as PaintSettings['hardware'] })}
             data-testid="paint-hardware"
           >
-            {(Object.keys(HARDWARE_FINISHES) as (keyof typeof HARDWARE_FINISHES)[]).map((k) => (
+            {options.hardware.map((k) => (
               <option key={k} value={k}>
                 {HARDWARE_FINISHES[k].name}
               </option>
             ))}
           </select>
         </label>
-        <button className="btn" onClick={() => set({ color: null, twoTone: false, hardware: 'brass' })} data-testid="paint-reset">
-          ↺ חזרה לאלון מקורי
+        <button className="btn" onClick={() => set({ ...options.defaults })} data-testid="paint-reset">
+          {options.resetLabel}
         </button>
       </div>
+      {options.fronts && (
+        <div className="space-y-1.5" data-testid="paint-fronts">
+          <div className="label">{options.fronts.heading}</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {options.fronts.presets.map((p) => {
+              const active = p.color === (paint.frontColor ?? null)
+              return (
+                <button
+                  key={p.name}
+                  onClick={() => set({ frontColor: p.color })}
+                  title={p.name}
+                  className={`flex items-center gap-1.5 rounded-lg border px-1.5 py-1 text-[11px] ${
+                    active ? 'border-brand-600 bg-brand-50 font-bold text-brand-700' : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                  data-testid={`paint-front-${p.color ?? 'original'}`}
+                >
+                  <span className="h-4 w-4 rounded-full border border-slate-300" style={{ background: p.color ?? options.fronts!.originalSwatch }} />
+                  {p.name}
+                </button>
+              )
+            })}
+            <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+              צבע מותאם
+              <input
+                type="color"
+                value={paint.frontColor ?? '#f3f3f1'}
+                onChange={(e) => set({ frontColor: e.target.value })}
+                className="h-7 w-9 cursor-pointer rounded border border-slate-300 bg-white p-0"
+                data-testid="paint-front-picker"
+              />
+            </label>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

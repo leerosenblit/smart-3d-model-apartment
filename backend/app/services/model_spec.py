@@ -17,6 +17,16 @@ Keys (all optional):
     handles          "none" | "slot" | "bar" | "knob"
     pattern          "plain" | "patchwork" | "fluted_v" | "fluted_h" | "cane"
     colors           {"body", "front", "top", "base", "handle": "#rrggbb"}
+
+Desks (procedural_rules.build_desk):
+    storage          [{"side": "left" | "right", "width_cm": float, "sections": [... top to bottom ...]}]
+    storage_side     "left" | "right": where the photo shows the unit (places a unit the words name but do not place)
+    modesty_panel_cm float; desk_drawer / lower_shelf / hutch / corner / glass_top: bool
+    base             also "trestle" | "adjustable" (sit-stand columns)
+Fridges (procedural_rules.build_fridge):
+    fridge_layout    "top_freezer" | "bottom_freezer" | "side_by_side" | "french" | "four_door" | "single"
+    freezer_frac     share of the height behind the freezer door(s)
+    finish           "white" | "steel" | "dark_steel" | "black" | "beige" | "glass_black" | "glass_white" | ...
 """
 from __future__ import annotations
 
@@ -30,12 +40,15 @@ from urllib.parse import urlsplit
 CURATED_PATH = Path(__file__).resolve().parents[2] / "data" / "model_specs.json"
 
 SHAPES = {"rect", "rounded_ends", "rounded"}
-BASES = {"metal_frame", "metal_legs", "wood_legs", "panel_legs", "plinth", "floating", "none"}
+BASES = {"metal_frame", "metal_legs", "wood_legs", "panel_legs", "plinth", "floating", "none", "trestle", "adjustable"}
 LEG_STYLES = {"taper", "straight", "hairpin", "splayed"}
 SECTION_TYPES = {"door", "drawers", "open", "glass_door"}
 HANDLES = {"none", "slot", "bar", "knob"}
 PATTERNS = {"plain", "patchwork", "fluted_v", "fluted_h", "cane"}
 COLOR_KEYS = {"body", "front", "top", "base", "handle"}
+FRIDGE_LAYOUTS = {"top_freezer", "bottom_freezer", "side_by_side", "french", "four_door", "single"}
+FRIDGE_FINISHES = {"white", "steel", "dark_steel", "black", "beige", "glass_black", "glass_white", "glass_silver", "glass_beige"}
+DESK_FLAGS = ("desk_drawer", "lower_shelf", "hutch", "corner", "glass_top")
 
 _NUMS = {"אחת": 1, "אחד": 1, "שתי": 2, "שני": 2, "שתיים": 2, "שניים": 2, "שלוש": 3, "שלושה": 3, "ארבע": 4, "ארבעה": 4,
          "חמש": 5, "חמישה": 5, "שש": 6, "שישה": 6}
@@ -169,27 +182,58 @@ def clean(spec: Any) -> dict[str, Any]:
         v = spec.get(k)
         if isinstance(v, (int, float)) and lo <= v <= hi:
             out[k] = float(v)
-    secs = spec.get("sections")
-    if isinstance(secs, list):
-        good = []
-        for s in secs:
-            if isinstance(s, dict) and s.get("type") in SECTION_TYPES:
-                c = s.get("count", 1)
-                item: dict[str, Any] = {"type": s["type"], "count": int(c) if isinstance(c, (int, float)) and 1 <= c <= 8 else 1}
-                f = s.get("width_frac")
-                if isinstance(f, (int, float)) and 0.05 <= f <= 1:
-                    item["width_frac"] = float(f)
-                if s.get("pattern") in PATTERNS:
-                    item["pattern"] = s["pattern"]
-                good.append(item)
-        if good:
-            out["sections"] = good[:8]
+    good = _sections(spec.get("sections"))
+    if good:
+        out["sections"] = good
+    for k, lo, hi in (("modesty_panel_cm", 0, 80), ("freezer_frac", 0.1, 0.6)):
+        v = spec.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
+            out[k] = float(v)
+    for k in DESK_FLAGS:
+        if isinstance(spec.get(k), bool):
+            out[k] = spec[k]
+    if spec.get("fridge_layout") in FRIDGE_LAYOUTS:
+        out["fridge_layout"] = spec["fridge_layout"]
+    if spec.get("storage_side") in ("left", "right"):
+        out["storage_side"] = spec["storage_side"]
+    if spec.get("finish") in FRIDGE_FINISHES:
+        out["finish"] = spec["finish"]
+    units = spec.get("storage")
+    if isinstance(units, list):
+        good_u = []
+        for u in units[:2]:
+            if not isinstance(u, dict) or u.get("side") not in ("left", "right"):
+                continue
+            item_u: dict[str, Any] = {"side": u["side"], "sections": _sections(u.get("sections"))}
+            wc = u.get("width_cm")
+            if isinstance(wc, (int, float)) and 15 <= wc <= 100:
+                item_u["width_cm"] = float(wc)
+            good_u.append(item_u)
+        if good_u:
+            out["storage"] = good_u
     cols = spec.get("colors")
     if isinstance(cols, dict):
         good_c = {k: v.lower() for k, v in cols.items() if k in COLOR_KEYS and isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)}
         if good_c:
             out["colors"] = good_c
     return out
+
+
+def _sections(secs: Any) -> list[dict[str, Any]]:
+    if not isinstance(secs, list):
+        return []
+    good = []
+    for s in secs:
+        if isinstance(s, dict) and s.get("type") in SECTION_TYPES:
+            c = s.get("count", 1)
+            item: dict[str, Any] = {"type": s["type"], "count": int(c) if isinstance(c, (int, float)) and 1 <= c <= 8 else 1}
+            f = s.get("width_frac")
+            if isinstance(f, (int, float)) and 0.05 <= f <= 1:
+                item["width_frac"] = float(f)
+            if s.get("pattern") in PATTERNS:
+                item["pattern"] = s["pattern"]
+            good.append(item)
+    return good[:8]
 
 
 def merge(*specs: Optional[dict[str, Any]]) -> dict[str, Any]:

@@ -107,6 +107,11 @@ def read_look(title: str, fallback: Color) -> Look:
         elif nxt in _LIGHT_WORDS:
             c = mix(c, (255, 255, 255), 0.42)
         ctx = " ".join(tokens[max(0, i - 4) : i])
+        prev = tokens[i - 1] if i else ""
+        if prev in ("עץ", "מעץ", "פורניר", "בפורניר") and _is_wood_word(tok):  # "בשילוב מתכת דגם סמארט עץ טבעי"
+            if wood is None or wood_generic:
+                wood, wood_generic = c, tok.lstrip(_PREFIXES) == "טבעי"
+            continue
         if re.search(r"מתכת|ברזל|אלומיניום", ctx) and not re.search(r"ריפוד|בד|עור", ctx.split("מתכת")[-1]):
             metal = metal or c
         elif _is_wood_word(tok) or re.search(r"עץ|פורניר|מסגרת|רגלי|רגל|משטח|פלטה", ctx):
@@ -1234,6 +1239,12 @@ def build_decor(c: Ctx) -> Optional[list[trimesh.Trimesh]]:
     return None
 
 
+def _desk(c: Ctx) -> list[trimesh.Trimesh]:
+    from .procedural_rules import build_desk  # lazy: procedural_rules imports this module
+
+    return build_desk(c, read_look(c.title.split("|")[0], c.pal.main))
+
+
 _BUILDERS: dict[str, Callable[[Ctx], Optional[list[trimesh.Trimesh]]]] = {
     "sofa": lambda c: build_sofa(c),
     "armchair": build_armchair,
@@ -1243,7 +1254,7 @@ _BUILDERS: dict[str, Callable[[Ctx], Optional[list[trimesh.Trimesh]]]] = {
     "tv_unit": build_tv_unit,
     "coffee_table": build_coffee,
     "dining_table": build_dining,
-    "desk": lambda c: _table(c.w, c.d, c.h, c.title, read_look(c.title, c.pal.main), "dining", c.rng),
+    "desk": lambda c: _desk(c),
     "chair": build_chair,
     "other": build_other,
     "decor": build_decor,

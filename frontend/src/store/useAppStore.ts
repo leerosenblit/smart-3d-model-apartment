@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   DetectedWall,
+  FixtureKind,
   ModelState,
   Opening,
   OpeningKind,
@@ -14,7 +15,8 @@ import type {
   Wall,
 } from '../types'
 import { uid } from '../utils/format'
-import { wallDir, wallLength } from '../utils/geometry'
+import { fitIntoKitchenGap } from '../utils/kitchenGap'
+import { joinStraightWalls, wallDir, wallLength } from '../utils/geometry'
 
 export const DEFAULT_CEILING_CM = 270
 export const DEFAULT_WALL_THICKNESS_CM = 15
@@ -23,6 +25,26 @@ const HISTORY_LIMIT = 100
 export const OPENING_DEFAULTS: Record<OpeningKind, { widthCm: number; heightCm: number; sillCm: number }> = {
   door: { widthCm: 90, heightCm: 210, sillCm: 0 },
   window: { widthCm: 120, heightCm: 120, sillCm: 90 },
+  // always open to the ceiling, whatever the ceiling height (heightCm is not used for it)
+  passage: { widthCm: 100, heightCm: 270, sillCm: 0 },
+}
+
+/** Under-counter kitchen modules carry their own slice of worktop: deleting one leaves that slice in place. */
+const WORKTOP_MODULES = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_sink', 'kitchen_dishwasher'])
+
+/** The worktop slices left behind when these items are deleted. */
+function keptWorktops(items: PlacedItem[], ids: Set<string>): PlacedItem[] {
+  return items
+    .filter((i) => ids.has(i.id) && i.fixture && WORKTOP_MODULES.has(i.fixture))
+    .map((i) => ({
+      ...i,
+      id: uid('item'),
+      fixture: 'kitchen_gap' as const,
+      title: 'שיש מעל חלל פנוי',
+      tint: undefined,
+      paint: undefined,
+      elevationCm: 0,
+    }))
 }
 
 export interface Toast {
@@ -154,6 +176,8 @@ export interface AppState {
   removeWall: (id: string) => void
   /** Move wall ends (e.g. a corner shared by several walls) in one step; openings keep their place in the room. */
   moveWallEnds: (moves: { id: string; end: 1 | 2; x: number; y: number }[], key?: string) => void
+  /** Join walls that now continue another in a straight line into one (part of the current undo step). */
+  joinWalls: (ids?: string[]) => void
   /** Add auto-detected walls (+ their openings) as ONE undo step. `replace` clears existing walls/openings first. */
   applyDetectedWalls: (walls: DetectedWall[], replace: boolean) => void
   addOpening: (o: Omit<Opening, 'id'>) => string
@@ -163,6 +187,8 @@ export interface AppState {
   addItemFromProduct: (p: Product, xCm: number, zCm: number) => string
   /** Live move during a drag gesture (no history entry — call pushHistory() at drag start). */
   moveItemLive: (id: string, xCm: number, zCm: number) => void
+  /** Move the selected item (and the rest of a Ctrl-selected group) by a few cm: arrow keys. Rapid presses are one undo step. */
+  nudgeSelected: (dxCm: number, dzCm: number) => void
   setItemRotationLive: (id: string, deg: number) => void
   updateItem: (id: string, patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint'>>, key?: string) => void
   /** Mark every placed copy of the given products as bought (or not yet) in one undo step. */
@@ -328,9 +354,23 @@ export const useAppStore = create<AppState>((set, get) => ({
   addWalls: (walls) => {
     get().pushHistory()
     const created = walls.map((w) => ({ ...w, id: uid('wall') }))
-    set((s) => ({ walls: [...s.walls, ...created] }))
-    return created.map((w) => w.id)
+    const ids = created.map((w) => w.id)
+    set((s) => {
+      // a wall drawn on from the end of another, in a straight line, becomes part of it
+      const j = joinStraightWalls([...s.walls, ...created], s.openings, ids)
+      return { walls: j.walls, openings: j.openings }
+    })
+    const left = new Set(get().walls.map((w) => w.id))
+    return ids.filter((id) => left.has(id))
   },
+  joinWalls: (ids) =>
+    set((s) => {
+      const j = joinStraightWalls(s.walls, s.openings, ids)
+      if (!j.changed) return {}
+      const sel = s.selected
+      const gone = sel?.type === 'wall' && !j.walls.some((w) => w.id === sel.id)
+      return { walls: j.walls, openings: j.openings, ...(gone ? { selected: null } : {}) }
+    }),
   updateWall: (id, patch, key) => {
     get().pushHistory(key ?? `wall:${id}`)
     set((s) => ({
@@ -394,9 +434,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       newWalls.push(wall)
       for (const o of d.openings) newOpenings.push({ id: uid('open'), wallId: wall.id, ...o })
     }
+    const joined = joinStraightWalls(
+      replace ? newWalls : [...get().walls, ...newWalls],
+      replace ? newOpenings : [...get().openings, ...newOpenings],
+    )
     set((s) => ({
-      walls: replace ? newWalls : [...s.walls, ...newWalls],
-      openings: replace ? newOpenings : [...s.openings, ...newOpenings],
+      walls: joined.walls,
+      openings: joined.openings,
       roomStyles: replace ? [] : s.roomStyles,
       // furniture the app placed itself belongs to the OLD walls/room names (a bathtub in what is now the kitchen):
       // drop it; the user's own items stay
@@ -441,6 +485,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       heightCm: p.height_cm,
       imageUrl: p.image_url,
     }
+    // a dishwasher dropped near the free space under the worktop goes straight into it
+    const fit = fitIntoKitchenGap(item, get().placedItems)
+    if (fit) Object.assign(item, fit)
     set((s) => ({ placedItems: [...s.placedItems, item], selected: { type: 'item', id }, tool: 'select' }))
     return id
   },
@@ -452,12 +499,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       const dx = src ? xCm - src.xCm : 0
       const dz = src ? zCm - src.zCm : 0
       const r1 = (v: number) => Math.round(v * 10) / 10
+      // dragged near the free space under the worktop, an appliance that fits clicks into it
+      const fit = src && !group ? fitIntoKitchenGap({ ...src, xCm, zCm }, s.placedItems) : null
       return {
         placedItems: s.placedItems.map((i) =>
-          i.id === id ? { ...i, xCm, zCm } : group?.has(i.id) ? { ...i, xCm: r1(i.xCm + dx), zCm: r1(i.zCm + dz) } : i,
+          i.id === id
+            ? { ...i, ...(fit ?? { xCm, zCm }) }
+            : group?.has(i.id)
+              ? { ...i, xCm: r1(i.xCm + dx), zCm: r1(i.zCm + dz) }
+              : i,
         ),
       }
     }),
+  nudgeSelected: (dxCm, dzCm) => {
+    const s = get()
+    const ids = new Set(s.selectedItemIds.length ? s.selectedItemIds : s.selected?.type === 'item' ? [s.selected.id] : [])
+    if (!ids.size) return
+    get().pushHistory('nudge')
+    const r1 = (v: number) => Math.round(v * 10) / 10
+    set((st) => ({
+      placedItems: st.placedItems.map((i) => (ids.has(i.id) ? { ...i, xCm: r1(i.xCm + dxCm), zCm: r1(i.zCm + dzCm) } : i)),
+    }))
+  },
   setItemRotationLive: (id, deg) =>
     set((s) => ({
       placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, rotationDeg: ((deg % 360) + 360) % 360 } : i)),
@@ -518,14 +581,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   removeItem: (id) => {
     get().pushHistory()
+    const kept = keptWorktops(get().placedItems, new Set([id]))
     set((s) => {
       const left = s.selectedItemIds.filter((x) => x !== id)
       return {
-        placedItems: s.placedItems.filter((i) => i.id !== id),
+        placedItems: [...s.placedItems.filter((i) => i.id !== id), ...kept],
         selected: s.selected?.id === id ? null : s.selected,
         selectedItemIds: left.length > 1 ? left : [],
       }
     })
+    if (kept.length) get().toast('השיש נשאר במקומו – אפשר להכניס מתחתיו מוצר אחר. מחיקה נוספת תסיר גם אותו', 'info')
   },
   deleteSelected: () => {
     const sel = get().selected
@@ -533,7 +598,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (group.length) {
       get().pushHistory()
       const ids = new Set(group)
-      set((s) => ({ placedItems: s.placedItems.filter((i) => !ids.has(i.id)), selected: null, selectedItemIds: [] }))
+      const kept = keptWorktops(get().placedItems, ids)
+      set((s) => ({ placedItems: [...s.placedItems.filter((i) => !ids.has(i.id)), ...kept], selected: null, selectedItemIds: [] }))
+      if (kept.length) get().toast('השיש נשאר במקומו – אפשר להכניס מתחתיו מוצר אחר. מחיקה נוספת תסיר גם אותו', 'info')
       return
     }
     if (!sel) return
@@ -560,7 +627,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       lastHistoryKey: null,
       modelStates: get().modelStates,
     }),
-  loadProject: (p) =>
+  loadProject: (p) => {
+    // walls saved in pieces along one straight line open as one wall
+    const { walls, openings } = joinStraightWalls(p.scene.walls ?? [], p.scene.openings ?? [])
     set({
       projectId: p.id,
       projectName: p.name,
@@ -569,8 +638,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       pixelsPerCm: p.pixels_per_cm,
       scaleEstimated: false,
       ceilingHeightCm: p.scene.ceilingHeightCm ?? DEFAULT_CEILING_CM,
-      walls: p.scene.walls ?? [],
-      openings: p.scene.openings ?? [],
+      walls,
+      openings,
       placedItems: p.scene.placedItems ?? [],
       roomStyles: p.scene.roomStyles ?? [],
       selected: null, selectedItemIds: [],
@@ -578,7 +647,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       past: [],
       future: [],
       lastHistoryKey: null,
-    }),
+    })
+  },
 
   setProducts: (products) => set({ products }),
   setProductsLoading: (v) => set({ productsLoading: v }),

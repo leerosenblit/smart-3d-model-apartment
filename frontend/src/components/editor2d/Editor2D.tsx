@@ -551,7 +551,11 @@ export function Editor2D() {
     } catch {
       /* not captured */
     }
-    if (d?.kind === 'wallEnd') setWallSnap(null)
+    if (d?.kind === 'wallEnd') {
+      setWallSnap(null)
+      // an end dragged into line with another wall joins it
+      useAppStore.getState().joinWalls([d.id, ...d.linked.map((l) => l.id)])
+    }
     if (d?.kind === 'pan' && !d.moved && tool === 'select') {
       // click on empty canvas: pick the room under the cursor (if any), else deselect
       const p = toPlan(e.clientX, e.clientY)
@@ -773,7 +777,34 @@ export function Editor2D() {
               const t = w.thicknessCm
               const isSel = sel?.type === 'opening' && sel.id === o.id
               const isDoor = o.kind === 'door'
+              const isPassage = o.kind === 'passage'
               const stroke = isSel ? BRAND : '#0f172a'
+              if (isPassage) {
+                // broken-through wall: floor shows through, the jambs at both ends, the old wall faces dashed
+                const hw = o.widthCm / 2
+                const ht = t / 2 + 0.5
+                return (
+                  <g
+                    key={o.id}
+                    transform={`translate(${cx} ${cy}) rotate(${ang})`}
+                    style={{ pointerEvents: interactive ? 'all' : 'none', cursor: 'pointer' }}
+                    data-testid="passage-2d"
+                    onPointerDown={(e) => {
+                      if (!interactive || e.button !== 0 || spaceDown) return
+                      e.stopPropagation()
+                      useAppStore.getState().setSelected({ type: 'opening', id: o.id })
+                    }}
+                  >
+                    <rect x={-hw} y={-ht} width={o.widthCm} height={ht * 2} fill={isSel ? '#dbeafe' : '#f8fafc'} />
+                    {[-ht, ht].map((y) => (
+                      <line key={y} x1={-hw} y1={y} x2={hw} y2={y} stroke={stroke} strokeWidth={1} strokeDasharray="5 4" opacity={isSel ? 1 : 0.55} vectorEffect="non-scaling-stroke" />
+                    ))}
+                    {[-hw, hw].map((x) => (
+                      <line key={x} x1={x} y1={-ht} x2={x} y2={ht} stroke={stroke} strokeWidth={isSel ? 2 : 1.5} vectorEffect="non-scaling-stroke" />
+                    ))}
+                  </g>
+                )
+              }
               return (
                 <g
                   key={o.id}
@@ -1074,7 +1105,7 @@ export function Editor2D() {
                 ? `אורך ${typedLen} ס"מ · Enter לבנייה · Esc לביטול`
                 : 'לחצו להמשך · הקלידו אורך + Enter לקיר מדויק · קליק ימני/Enter לסיום · Alt: ללא הצמדה'
               : 'לחצו להתחלת קיר · נצמד לפינות ולמרכז של קירות קיימים')}
-          {tool === 'opening' && `לחצו על קיר להוספת ${openingKind === 'door' ? 'דלת' : 'חלון'}`}
+          {tool === 'opening' && `לחצו על קיר להוספת ${openingKind === 'door' ? 'דלת' : openingKind === 'passage' ? 'שבירת קיר (פתח מהרצפה עד התקרה) · את הרוחב משנים בחלונית למטה' : 'חלון'}`}
           {tool === 'ruler' && 'לחצו על שתי נקודות למדידה'}
           {tool === 'calibrate' && (calPts.length < 2 ? `סמנו נקודה ${calPts.length + 1} מתוך 2 על התוכנית` : 'הזינו את האורך הידוע')}
           {tool === 'select' && groupIds.length > 1 && `${groupIds.length} פריטים נבחרו · גררו להזזה יחד · R סיבוב · Delete מחיקה · `}

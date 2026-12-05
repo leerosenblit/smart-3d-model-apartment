@@ -255,6 +255,7 @@ class Ctx:
     rng: random.Random
     details: str = ""  # store-page spec text (only some stores' modellers read it)
     spec: dict = field(default_factory=dict)  # vision / curated model spec (see model_spec.py)
+    photo: dict = field(default_factory=dict)  # what the offline photo readers saw (photo_attrs.py); the words beat it
 
     @property
     def main(self) -> Color:
@@ -602,12 +603,9 @@ def build_appliance(c: Ctx) -> list[trimesh.Trimesh]:
     out.append(rbox((w, h, d), (0, h / 2, 0), body, 0.08))
     z = d / 2
     if c.has(r"מקרר|fridge|refrigerator|קירור|מקפיא"):
-        split = h * 0.34 if h > 1.4 else h * 0.55
-        out.append(box((w - 0.02, 0.012, 0.01), (0, h - split, z + 0.003), shade(body, 0.6)))
-        out += handle(w / 2 - 0.07, h - split + 0.2, z + 0.012, True, 0.35, steel)
-        out += handle(w / 2 - 0.07, h - split - 0.2, z + 0.012, True, 0.35, steel)
-        if w > 0.75:  # side-by-side
-            out.append(box((0.01, h - 0.04, 0.01), (0, h / 2, z + 0.003), shade(body, 0.6)))
+        from .procedural_rules import build_fridge
+
+        return build_fridge(c)
     elif c.has(r"כביסה|washer|washing|מייבש|dryer"):
         out.append(box((w - 0.04, 0.1, 0.01), (0, h - 0.07, z + 0.004), shade(body, 0.9)))
         out.append(frustum(w * 0.34, w * 0.34, 0.03, (0, h * 0.45, z + 0.012), (60, 66, 74), 32))
@@ -765,13 +763,19 @@ def build_other(c: Ctx) -> list[trimesh.Trimesh]:
     return [rbox((c.w, c.h, c.d), (0, c.h / 2, 0), c.main, 0.15)]
 
 
+def _desk(c: Ctx) -> list[trimesh.Trimesh]:
+    from .procedural_rules import build_desk  # lazy: that module imports the primitives above
+
+    return build_desk(c)
+
+
 _BUILDERS: dict[str, Callable[[Ctx], list[trimesh.Trimesh]]] = {
     "sofa": lambda c: build_sofa(c),
     "armchair": lambda c: build_sofa(c, armchair=True),
     "chair": build_chair,
     "coffee_table": lambda c: build_table(c, "coffee_table"),
     "dining_table": lambda c: build_table(c, "dining_table"),
-    "desk": lambda c: build_table(c, "desk"),
+    "desk": lambda c: _desk(c),
     "bed": build_bed,
     "wardrobe": build_wardrobe,
     "storage": build_storage,
@@ -811,13 +815,14 @@ def build_model(
     store: str = "",
     details: str = "",
     spec: Optional[dict] = None,
+    photo: Optional[dict] = None,
 ) -> trimesh.Scene:
     """Build a procedural model. ``seed`` (product id) makes style choices stable per product, different across products.
 
     Stores with a dedicated modeller (``procedural_shw`` for Shomrat HaZorea) are built from their title first."""
     w, d, h = max(w_cm, 5) / 100.0, max(d_cm, 5) / 100.0, max(h_cm, 1) / 100.0
     pal = palette or DEFAULT_PALETTES.get(category, DEFAULT_PALETTES["other"])
-    ctx = Ctx(w, d, h, pal, title or "", random.Random(seed * 7919 + len(title)), details or "", dict(spec or {}))
+    ctx = Ctx(w, d, h, pal, title or "", random.Random(seed * 7919 + len(title)), details or "", dict(spec or {}), dict(photo or {}))
     from .procedural_owned import special_builder  # lazy: that module imports the primitives above
 
     parts = None
@@ -827,7 +832,7 @@ def build_model(
         if store == SHW_STORE:
             parts = build_shw(category, ctx)
     if parts is None:
-        builder = special_builder(title or "", category)
+        builder = special_builder(title or "", category, owned=store == "רכישה פרטית")
         if builder is None:
             builder = build_seating_set if re.search(SEATING_SET, title or "", re.IGNORECASE) and category in ("sofa", "armchair", "other") else _BUILDERS.get(category, build_other)
         parts = builder(ctx)

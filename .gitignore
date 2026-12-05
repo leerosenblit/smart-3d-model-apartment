@@ -34,3 +34,7 @@ backend/storage/backups/
 
 # this household's own belongings and apartment fittings (see frontend/src/household.example.ts)
 frontend/src/household.local.ts
+backend/storage/ml/
+
+# TypeScript incremental build state (tsc -b)
+*.tsbuildinfo

@@ -14,3 +14,5 @@ pytest>=8.0
 pillow>=10.3
 scipy>=1.11
 anthropic>=2.0  # optional: reading product photos into model specs (VISION_SPECS)
+onnxruntime>=1.17  # optional: offline photo reading for desks / fridges (CLIP on the CPU, see services/photo_attrs.py)
+tokenizers>=0.19  # optional: only to (re)train the photo readers (scripts/train_photo_attrs.py)

@@ -66,7 +66,8 @@ export interface Wall {
   thicknessCm: number
 }
 
-export type OpeningKind = 'door' | 'window'
+/** passage = a broken-through stretch of wall: floor to ceiling, no door, no frame */
+export type OpeningKind = 'door' | 'window' | 'passage'
 
 export interface Opening {
   id: string
@@ -86,6 +87,8 @@ export type FixtureKind =
   | 'counter' | 'towel' | 'bath_mat' | 'laundry_basket' | 'plant' | 'toilet_roll'
   // fitted kitchen modules (each one selectable): base doors, 3-drawer bank, oven tower, sink base, dishwasher, wall cabinet, shelf, tiled splashback
   | 'kitchen_base' | 'kitchen_drawers' | 'kitchen_tower' | 'kitchen_sink' | 'kitchen_dishwasher' | 'kitchen_upper' | 'wall_shelf' | 'kitchen_splash'
+  // the worktop left over a free space when an under-counter module is deleted (room for a dishwasher / washer of your own)
+  | 'kitchen_gap'
   // fixed building services: tumble dryer, boiler, AC (outdoor unit, mini-split, grille, drywall soffit with linear vent), MAMAD filter unit
   | 'dryer' | 'boiler' | 'ac_condenser' | 'ac_split' | 'ac_grille' | 'soffit' | 'mamad_filter'
   // lighting and wall details: bell pendant, flush dome lamp, small downlight, video intercom, two-tone wall band, balcony marble curb, balcony floor surface
@@ -96,7 +99,9 @@ export interface PaintSettings {
   color: string | null
   /** paint only the carcass and doors, keep the top in natural wood */
   twoTone: boolean
-  hardware: 'brass' | 'black' | 'gold'
+  /** own colour of the drawer fronts (pieces whose fronts differ from the frame); null/absent = their original white */
+  frontColor?: string | null
+  hardware: 'brass' | 'black' | 'gold' | 'white'
 }
 
 export interface PlacedItem {

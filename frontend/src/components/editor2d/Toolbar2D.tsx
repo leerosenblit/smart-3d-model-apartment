@@ -104,6 +104,14 @@ export function Toolbar2D({ onFit }: { onFit: () => void }) {
           <button className={`btn ${openingKind === 'window' ? 'btn-active' : ''}`} onClick={() => setOpeningKind('window')}>
             🪟 חלון
           </button>
+          <button
+            className={`btn ${openingKind === 'passage' ? 'btn-active' : ''}`}
+            onClick={() => setOpeningKind('passage')}
+            title="פתיחת קטע מהקיר מהרצפה עד התקרה, בלי דלת"
+            data-testid="opening-kind-passage"
+          >
+            🔨 שבירת קיר
+          </button>
         </div>
       )}
 

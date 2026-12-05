@@ -236,20 +236,28 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Pro
       )
     }
     case 'kitchen_tower': {
-      // bottom pull-out drawer, an open niche for the built-in oven, then two stacked hinged doors
+      // bottom pull-out drawer, an open niche for the built-in oven, then two stacked doors of equal height
       const dr = 0.35
       const niche = 0.62
       const y0 = PLINTH_H
       const upperY = y0 + dr + niche
-      const mid = 0.45
+      const mid = Math.max(0.2, (h - upperY) / 2)
+      // the carcass is open at the niche (sides, a section below, a section above, a dark back) so the oven placed in it
+      // shows; a solid box there would hide it
+      const side = 0.018
+      const cd = d - 0.03 // carcass depth, front 2 cm behind the door fronts
+      const cz = -0.005
       return (
         <group>
           <Box p={[0, PLINTH_H / 2, -0.02]} s={[w - 0.02, PLINTH_H, d - 0.1]} c={PLINTH} r={0.5} mt={0.6} />
-          <Box p={[0, h / 2 + 0.02, -0.005]} s={[w, h - 0.04, d - 0.03]} c={door} r={0.6} />
+          {[-1, 1].map((sx) => (
+            <Box key={sx} p={[sx * (w / 2 - side / 2), (h + 0.04) / 2, cz]} s={[side, h - 0.04, cd]} c={door} r={0.6} />
+          ))}
+          <Box p={[0, (0.04 + y0 + dr) / 2, cz]} s={[w - 2 * side, y0 + dr - 0.04, cd]} c={door} r={0.6} />
+          <Box p={[0, (upperY + h) / 2, cz]} s={[w - 2 * side, h - upperY, cd]} c={door} r={0.6} />
+          <Box p={[0, y0 + dr + niche / 2, -d / 2 + 0.02]} s={[w - 2 * side, niche, 0.01]} c={DARK} r={0.8} cast={false} />
           <Box p={[0, y0 + dr / 2, d / 2 - 0.012]} s={[w - 0.006, dr - 0.006, 0.018]} c={door} r={0.45} />
           <Handle x={0} y={y0 + dr - 0.04} z={d / 2 + 0.006} len={Math.min(0.3, w * 0.5)} />
-          {/* niche: dark recess the oven product stands in */}
-          <Box p={[0, y0 + dr + niche / 2, d / 2 - 0.02]} s={[w - 0.04, niche, 0.03]} c={DARK} r={0.8} cast={false} />
           <Box p={[0, upperY + mid / 2, d / 2 - 0.012]} s={[w - 0.006, mid - 0.006, 0.018]} c={door} r={0.45} />
           <Handle x={0} y={upperY + 0.05} z={d / 2 + 0.006} len={Math.min(0.3, w * 0.5)} />
           <Box p={[0, upperY + mid + (h - upperY - mid) / 2, d / 2 - 0.012]} s={[w - 0.006, h - upperY - mid - 0.006, 0.018]} c={door} r={0.45} />
@@ -283,6 +291,14 @@ export function ExtraFixtureMesh({ kind, widthCm, depthCm, heightCm, tint }: Pro
         </group>
       )
     }
+    case 'kitchen_gap':
+      // only the worktop and its upstand: the space under it is free for an appliance
+      return (
+        <group>
+          <Box p={[0, h - TOP_T / 2, 0.01]} s={[w + 0.002, TOP_T, d + 0.02]} c={CREAM} r={0.3} />
+          <Box p={[0, h + 0.025, -d / 2 + 0.006]} s={[w + 0.002, 0.05, 0.012]} c={CREAM} r={0.3} cast={false} />
+        </group>
+      )
     case 'kitchen_upper':
       return (
         <group>

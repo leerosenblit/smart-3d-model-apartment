@@ -276,11 +276,17 @@ def build_hob(c: Ctx) -> list[trimesh.Trimesh]:
 
 
 def build_built_in_oven(c: Ctx) -> list[trimesh.Trimesh]:
-    """Built-in oven: black glass front with a steel trim, bar handle, knobs, display and a dark window."""
+    """Built-in oven: glass front (black, or the white / stainless the title names) with a steel trim, bar handle,
+    knobs, display and a dark window."""
     w, d, h = c.w, c.d, c.h
     out = [box((w - 0.006, h - 0.006, d - 0.02), (0, h / 2, -0.01), (52, 54, 58))]  # body
     zf = d / 2
-    out.append(box((w, h, 0.012), (0, h / 2, zf - 0.006), BLACK_GLASS))  # glass front
+    front = BLACK_GLASS
+    if c.has(r"זכוכית לבנה|לבן|לבנה|\bwhite\b"):
+        front = (236, 237, 238)
+    elif c.has(r"נירוסטה|stainless|\binox\b|כסוף|silver"):
+        front = (186, 190, 194)
+    out.append(box((w, h, 0.012), (0, h / 2, zf - 0.006), front))  # glass front
     out.append(box((w, 0.012, 0.016), (0, h - 0.006, zf - 0.007), STEEL))  # steel frame, top / bottom / sides
     out.append(box((w, 0.012, 0.016), (0, 0.006, zf - 0.007), STEEL))
     for sx in (-1, 1):
@@ -997,6 +1003,363 @@ def build_parlor_palm(c: Ctx) -> list[trimesh.Trimesh]:
     return out
 
 
+# ----------------------------------------------------------------------------- personal pieces: mirror, guitar, hamper, shelves
+
+MATTE_BLACK: Color = (34, 34, 36)
+
+
+def _font(size: int, names: tuple[str, ...]):
+    """A TrueType font by file name (Windows / DejaVu locations), else Pillow's built-in scalable font."""
+    from PIL import ImageFont
+
+    for name in names:
+        for folder in ("C:/Windows/Fonts/", "/usr/share/fonts/truetype/dejavu/", "/Library/Fonts/", ""):
+            try:
+                return ImageFont.truetype(folder + name, size)
+            except OSError:
+                continue
+    return ImageFont.load_default(size=size)
+
+
+def _decal(img, w: float, h: float, center: tuple[float, float, float], fallback: Color) -> trimesh.Trimesh:
+    """Flat w x h picture facing +Z (a print, a logo), centred on ``center``. Image top = up."""
+    x, y, z = center
+    m = trimesh.Trimesh(
+        vertices=[[x - w / 2, y - h / 2, z], [x + w / 2, y - h / 2, z], [x + w / 2, y + h / 2, z], [x - w / 2, y + h / 2, z]],
+        faces=[[0, 1, 2], [0, 2, 3]],
+        process=False,
+    )
+    uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=np.float32)
+    try:
+        material = trimesh.visual.material.PBRMaterial(baseColorTexture=img, roughnessFactor=1.0, metallicFactor=0.0)
+        m.visual = trimesh.visual.TextureVisuals(uv=uv, material=material)
+    except Exception:  # noqa: BLE001  (no texture support: a plain patch)
+        m.visual = trimesh.visual.ColorVisuals(mesh=m, vertex_colors=np.tile(np.array([*fallback, 255], dtype=np.uint8), (4, 1)))
+    return m
+
+
+def _flat(faces_xyz: list[list[np.ndarray]], color: Color) -> trimesh.Trimesh:
+    """Mesh from triangles given as vertex triples, each face keeping its own flat normal."""
+    verts = np.array([v for tri in faces_xyz for v in tri], dtype=float)
+    m = trimesh.Trimesh(vertices=verts, faces=np.arange(len(verts)).reshape(-1, 3), process=False)
+    m.visual = trimesh.visual.ColorVisuals(mesh=m, vertex_colors=np.tile(np.array([*color, 255], dtype=np.uint8), (len(verts), 1)))
+    return m
+
+
+def _arch_outline(w: float, h: float, corner: float, y0: float = 0.0, n_arc: int = 48, n_corner: int = 8) -> np.ndarray:
+    """Counter-clockwise outline (x, y) of an arch-top panel: semicircular top, small rounded bottom corners."""
+    R = w / 2
+    cy = y0 + h - R
+    pts = [(R - corner + corner * np.cos(a), y0 + corner + corner * np.sin(a)) for a in np.linspace(-np.pi / 2, 0, n_corner)]
+    pts += [(R * np.cos(a), cy + R * np.sin(a)) for a in np.linspace(0, np.pi, n_arc)]
+    pts += [(-R + corner + corner * np.cos(a), y0 + corner + corner * np.sin(a)) for a in np.linspace(np.pi, 1.5 * np.pi, n_corner)]
+    return np.array(pts)
+
+
+def _outline_band(outer: np.ndarray, inner: np.ndarray, t: float, color: Color) -> trimesh.Trimesh:
+    """Frame of thickness t (along Z, centred on z = 0) between two outlines with the same point count."""
+    tris: list[list[np.ndarray]] = []
+    n = len(outer)
+    for i in range(n):
+        j = (i + 1) % n
+        of_i, of_j = np.array([*outer[i], t / 2]), np.array([*outer[j], t / 2])
+        ob_i, ob_j = np.array([*outer[i], -t / 2]), np.array([*outer[j], -t / 2])
+        if_i, if_j = np.array([*inner[i], t / 2]), np.array([*inner[j], t / 2])
+        ib_i, ib_j = np.array([*inner[i], -t / 2]), np.array([*inner[j], -t / 2])
+        tris += [[of_i, of_j, if_j], [of_i, if_j, if_i]]  # front
+        tris += [[ob_i, ib_j, ob_j], [ob_i, ib_i, ib_j]]  # back
+        tris += [[ob_i, ob_j, of_j], [ob_i, of_j, of_i]]  # outer edge
+        tris += [[ib_i, if_j, ib_j], [ib_i, if_i, if_j]]  # inner edge
+    return _flat(tris, color)
+
+
+def _outline_fill(outline: np.ndarray, z: float, color: Color, both_sides: bool = True) -> trimesh.Trimesh:
+    """Flat convex panel (glass) on the plane z, fanned from its centroid."""
+    c = np.array([*outline.mean(axis=0), z])
+    tris: list[list[np.ndarray]] = []
+    n = len(outline)
+    for i in range(n):
+        a, b = np.array([*outline[i], z]), np.array([*outline[(i + 1) % n], z])
+        tris.append([c, a, b])
+        if both_sides:
+            tris.append([c, b, a])
+    return _flat(tris, color)
+
+
+def _path(points: list[tuple[float, float, float]], color: Color, r: float) -> list[trimesh.Trimesh]:
+    """A rod bent through (x, y, z) points."""
+    return [_stem(p[0], p[2], p[1], q[0], q[2], q[1], color, r) for p, q in zip(points, points[1:])
+            if float(np.linalg.norm(np.subtract(q, p))) > 1e-6]
+
+
+def build_arched_floor_mirror(c: Ctx) -> list[trimesh.Trimesh]:
+    """Full-length standing mirror (45 x 160 cm): thin matte black metal frame (~2 cm) with a semicircular arched top and
+    slightly rounded bottom corners, clear glass, leaning back a little on a fold-out black U-shaped rear kickstand.
+    The glass faces +Z; the kickstand reaches back to -Z."""
+    w = c.w
+    h_frame = 1.6
+    band, t = 0.02, 0.02
+    outer = _arch_outline(w, h_frame, 0.03)
+    inner = _arch_outline(w - 2 * band, h_frame - 2 * band, 0.012, y0=band)
+    glass_edge = _arch_outline(w - 1.4 * band, h_frame - 1.4 * band, 0.016, y0=0.7 * band)
+    out = [_outline_band(outer, inner, t, MATTE_BLACK)]
+    out.append(_outline_fill(glass_edge, 0.002, (196, 208, 214), both_sides=False))  # glass, mirror side
+    out.append(_outline_fill(glass_edge[::-1], -0.004, (52, 52, 54), both_sides=False))  # grey backing board
+    hinge_y = 0.98
+    for sx in (-1, 1):
+        out.append(box((0.03, 0.04, 0.012), (sx * 0.13, hinge_y, -t / 2 - 0.006), MATTE_BLACK))  # hinge brackets
+    lean = -9.0  # top of the frame leans back toward -Z
+    for m in out:
+        _rot(m, lean, (1, 0, 0), (0, 0, t / 2))
+    hinge = np.array([0.0, hinge_y, -t / 2 - 0.012])
+    ang = np.radians(lean)
+    hy = hinge[1] * np.cos(ang) - (hinge[2] - t / 2) * np.sin(ang)
+    hz = hinge[1] * np.sin(ang) + (hinge[2] - t / 2) * np.cos(ang) + t / 2
+    foot_z = hz - 0.27
+    for sx in (-1, 1):  # U-shaped kickstand: two legs down to a floor bar
+        out += _path([(sx * 0.13, hy, hz), (sx * 0.13, 0.012, foot_z)], MATTE_BLACK, 0.006)
+    out += _path([(-0.13, 0.012, foot_z), (0.13, 0.012, foot_z)], MATTE_BLACK, 0.006)
+    for sx in (-1, 1):
+        out.append(rbox((0.02, 0.012, 0.03), (sx * 0.13, 0.006, foot_z), (20, 20, 22), 0.6, 12, 8))  # rubber feet
+        out.append(rbox((0.05, 0.012, 0.03), (sx * (w / 2 - 0.05), 0.006, 0.0), (20, 20, 22), 0.6, 12, 8))  # frame feet
+    return out
+
+
+def _fender_logo(px_w: int = 360, px_h: int = 120, bg: Color = (40, 40, 43)):
+    from PIL import Image, ImageDraw
+
+    img = Image.new("RGB", (px_w, px_h), bg)
+    draw = ImageDraw.Draw(img)
+    font = _font(92, ("BRUSHSCI.TTF", "segoesc.ttf", "DejaVuSans-Oblique.ttf"))
+    box_ = draw.textbbox((0, 0), "Fender", font=font)
+    tw, th = box_[2] - box_[0], box_[3] - box_[1]
+    draw.text(((px_w - tw) / 2 - box_[0], (px_h - th) / 2 - box_[1]), "Fender", font=font, fill=(244, 244, 242))
+    return img
+
+
+def build_guitar_gig_bag(c: Ctx) -> list[trimesh.Trimesh]:
+    """Acoustic guitar zipped in a padded matte black nylon gig bag, standing upright (108 x 42 x 15 cm): rounded lower
+    and upper bouts, neck and headstock sections, a zippered front pocket with a white script "Fender" logo near its
+    bottom right, a side carry handle and two padded shoulder straps on the back (-Z)."""
+    black = MATTE_BLACK
+    seam: Color = (74, 74, 78)
+    pocket: Color = (40, 40, 43)
+    out = [
+        rbox((0.42, 0.46, 0.15), (0, 0.23, 0), black, 0.7, 40, 24),  # lower bout
+        rbox((0.33, 0.34, 0.14), (0, 0.55, 0), black, 0.7, 40, 24),  # upper bout
+        rbox((0.115, 0.28, 0.085), (0, 0.81, -0.012), black, 0.45, 24, 16),  # neck
+        rbox((0.17, 0.19, 0.09), (0, 0.985, -0.012), black, 0.55, 24, 16),  # headstock end
+    ]
+    for size, centre in (((0.426, 0.466, 0.012), (0, 0.23, 0)), ((0.336, 0.346, 0.012), (0, 0.55, 0)),
+                         ((0.121, 0.28, 0.01), (0, 0.81, -0.012)), ((0.176, 0.196, 0.01), (0, 0.985, -0.012))):
+        out.append(rbox(size, centre, seam, 0.7, 40, 6))  # zip seam running round the sides
+    out.append(rbox((0.275, 0.27, 0.036), (0, 0.235, 0.058), seam, 0.3, 32, 16))  # pocket zip outline
+    out.append(rbox((0.26, 0.255, 0.04), (0, 0.235, 0.0605), pocket, 0.3, 32, 16))  # front pocket
+    out.append(box((0.012, 0.03, 0.006), (0.12, 0.355, 0.075), (176, 178, 182)))  # zip pull
+    out.append(_decal(_fender_logo(), 0.1, 0.033, (0.055, 0.15, 0.0812), (244, 244, 242)))
+    out.append(rbox((0.03, 0.14, 0.04), (0.172, 0.56, 0.0), (26, 26, 28), 0.5, 16, 12))  # side carry handle
+    for sx in (-1, 1):
+        strap = rbox((0.05, 0.5, 0.022), (sx * 0.07, 0.48, -0.078), (28, 28, 30), 0.35, 16, 12)  # shoulder straps
+        tilt(strap, 0, sx * 6, (sx * 0.07, 0.48, -0.078))
+        out.append(strap)
+        out.append(box((0.04, 0.025, 0.012), (sx * 0.085, 0.24, -0.086), (60, 60, 64)))  # strap buckles
+    return out
+
+
+def _laundry_print(px_w: int = 420, px_h: int = 450, bg: Color = (236, 229, 212)):
+    """Front print: DELUXE / LAUNDRY / SERVICE, three care icons between two rules, wash . dry . fold."""
+    from PIL import Image, ImageDraw
+
+    ink = (56, 54, 52)
+    img = Image.new("RGB", (px_w, px_h), bg)
+    d = ImageDraw.Draw(img)
+    big = _font(64, ("georgiab.ttf", "timesbd.ttf", "DejaVuSerif-Bold.ttf"))
+    small = _font(34, ("georgiai.ttf", "timesi.ttf", "DejaVuSerif-Italic.ttf"))
+
+    def centred(text: str, y: int, font) -> None:
+        b = d.textbbox((0, 0), text, font=font)
+        d.text(((px_w - (b[2] - b[0])) / 2 - b[0], y - b[1]), text, font=font, fill=ink)
+
+    centred("DELUXE", 18, big)
+    centred("LAUNDRY", 96, big)
+    centred("SERVICE", 174, big)
+    d.line((60, 262, px_w - 60, 262), fill=ink, width=4)
+    cy = 312
+    # wash tub with water wave
+    d.polygon([(92, cy - 26), (152, cy - 26), (142, cy + 26), (102, cy + 26)], outline=ink, width=4)
+    d.line([(96, cy - 10), (108, cy - 16), (122, cy - 10), (136, cy - 16), (148, cy - 10)], fill=ink, width=3)
+    # tumble dry: square with a circle
+    d.rectangle((182, cy - 28, 238, cy + 28), outline=ink, width=4)
+    d.ellipse((192, cy - 18, 228, cy + 18), outline=ink, width=4)
+    # iron
+    d.polygon([(268, cy + 22), (282, cy - 16), (326, cy - 16), (334, cy + 22)], outline=ink, width=4)
+    d.line([(288, cy - 16), (292, cy - 28), (320, cy - 28)], fill=ink, width=4)
+    d.line((60, 362, px_w - 60, 362), fill=ink, width=4)
+    centred("wash \u00b7 dry \u00b7 fold", 384, small)
+    return img
+
+
+def build_laundry_hamper(c: Ctx) -> list[trimesh.Trimesh]:
+    """Folding laundry hamper (38 x 34 x 58 cm with handles): a cream canvas bag hung from the top rim of a slim black
+    wire X-frame stand, its cuff folded over the rim, wire carry handles rising at both sides, printed on the front
+    with "DELUXE LAUNDRY SERVICE", three care icons between two rules and "wash . dry . fold". Empty."""
+    w, d = c.w, c.d
+    canvas: Color = (236, 229, 212)
+    wire = (24, 24, 26)
+    r = 0.0045
+    rim_y = 0.5
+    hw, hd = w / 2 - 0.006, d / 2 - 0.006
+    out = [rbox((w - 0.03, 0.42, d - 0.03), (0, 0.29, 0), canvas, 0.14, 32, 18)]  # bag body
+    out.append(rbox((w - 0.012, 0.065, d - 0.012), (0, rim_y - 0.026, 0), shade(canvas, 0.96), 0.12, 32, 10))  # folded cuff
+    out.append(_decal(_laundry_print(bg=canvas), 0.27, 0.29, (0, 0.27, (d - 0.03) / 2 + 0.0015), canvas))
+    out += _path([(-hw, rim_y, -hd), (hw, rim_y, -hd), (hw, rim_y, hd), (-hw, rim_y, hd), (-hw, rim_y, -hd)], wire, r)  # top rim
+    for sx in (-1, 1):
+        x = sx * (hw + 0.004)
+        out += _path([(x, 0.006, -hd), (x, rim_y, hd)], wire, r)  # X legs
+        out += _path([(x, 0.006, hd), (x, rim_y, -hd)], wire, r)
+        out += _path([(x, rim_y, -0.075), (x, 0.565, -0.065), (x, 0.575, 0.0), (x, 0.565, 0.065), (x, rim_y, 0.075)], wire, r)  # handle
+        out.append(cylinder(0.007, 0.012, (x, rim_y * 0.5, 0), (40, 40, 42), 12))  # pivot rivet
+    for sz in (-1, 1):
+        out += _path([(-hw - 0.004, 0.006, sz * hd), (hw + 0.004, 0.006, sz * hd)], wire, r)  # floor bars
+    return out
+
+
+def build_pine_wall_shelf(c: Ctx) -> list[trimesh.Trimesh]:
+    """One natural pine wall shelf: a 65 x 18 x 2 cm board on two wooden right-angle brackets (~16 cm) with diagonal
+    braces. Back against the wall (-Z), bottom of the brackets at y = 0. The set of two is this one asset placed twice."""
+    w, d, h = c.w, c.d, c.h
+    pine: Color = (228, 198, 152)
+    bracket: Color = (214, 180, 132)
+    knot: Color = (150, 104, 62)
+    t = 0.02
+    zb = -d / 2
+    out = [box((w, t, d), (0, h - t / 2, 0), pine)]
+    rng = np.random.default_rng(65)
+    for _ in range(9):  # grain on the top and front
+        gx, gz = rng.uniform(-w * 0.3, w * 0.3), rng.uniform(-d * 0.4, d * 0.4)
+        out.append(box((rng.uniform(0.12, 0.3), 0.0006, 0.0016), (gx, h + 0.0003, gz), shade(pine, 0.9)))
+    for kx, kz in ((-0.18, 0.03), (0.21, -0.04)):  # knots
+        out.append(rbox((0.014, 0.0012, 0.01), (kx, h + 0.0002, kz), knot, 0.9, 12, 6))
+    out.append(rbox((0.01, 0.008, 0.0012), (0.05, h - t / 2, d / 2 + 0.0002), knot, 0.9, 12, 6))
+    arm = d - 0.03
+    for bx in (-w / 2 + 0.1, w / 2 - 0.1):
+        out.append(box((0.02, h - t, 0.022), (bx, (h - t) / 2, zb + 0.011), bracket))  # upright on the wall
+        out.append(box((0.02, 0.022, arm), (bx, h - t - 0.011, zb + arm / 2), bracket))  # arm under the board
+        y0, z0 = 0.03, zb + 0.022
+        y1, z1 = h - t - 0.022, zb + arm - 0.025
+        length = float(np.hypot(y1 - y0, z1 - z0))
+        brace = box((0.018, length, 0.018), (0, 0, 0), shade(bracket, 0.97))
+        _rot(brace, np.degrees(np.arctan2(z1 - z0, y1 - y0)), (1, 0, 0), (0, 0, 0))
+        brace.apply_translation((bx, (y0 + y1) / 2, (z0 + z1) / 2))
+        out.append(brace)
+        for sy in (0.035, h - t - 0.045):  # screw heads
+            s = cylinder(0.004, 0.002, (0, 0, 0), (120, 112, 100), 10)
+            _rot(s, 90, (1, 0, 0), (0, 0, 0))
+            s.apply_translation((bx, sy, zb + 0.0225))
+            out.append(s)
+    return out
+
+
+def build_rattan_rainbow_shelf(c: Ctx) -> list[trimesh.Trimesh]:
+    """Boho rattan rainbow wall shelf (32 x 38 x 12 cm): concentric woven rainbow arches against the wall, a small
+    woven flat ledge, and four curved U-shaped hooks hanging below it. Empty. Back = -Z, bottom of the hooks at y = 0."""
+    w, d, h = c.w, c.d, c.h
+    rattan: Color = (206, 166, 110)
+    light: Color = (228, 198, 148)
+    ledge_y = 0.13
+    zb = -d / 2 + 0.01
+    R0 = w / 2 - 0.009
+    cy = h - R0 - 0.009
+    out: list[trimesh.Trimesh] = []
+    for k, (rr, tube) in enumerate(((R0, 0.009), (R0 - 0.037, 0.0085), (R0 - 0.074, 0.008), (R0 - 0.11, 0.0075))):
+        col = rattan if k % 2 == 0 else light
+        pts = [(rr, ledge_y, zb)] + [(rr * np.cos(a), cy + rr * np.sin(a), zb) for a in np.linspace(0, np.pi, 26)] + [(-rr, ledge_y, zb)]
+        for i, (p, q) in enumerate(zip(pts, pts[1:])):  # wrapped cane: alternating shades along each arch
+            out.append(_stem(p[0], p[2], p[1], q[0], q[2], q[1], col if i % 2 else shade(col, 0.9), tube))
+    out.append(box((w, 0.015, d - 0.01), (0, ledge_y - 0.0075, 0.005), rattan))  # woven ledge
+    for i in range(7):  # weave on the ledge top
+        out.append(box((w * 0.96, 0.0012, 0.006), (0, ledge_y + 0.0006, -d / 2 + 0.016 + i * 0.015), shade(light, 1.0 if i % 2 else 0.92)))
+    out += _path([(-w / 2, ledge_y + 0.002, d / 2 - 0.004), (w / 2, ledge_y + 0.002, d / 2 - 0.004)], shade(rattan, 0.85), 0.005)  # front rim
+    hook: Color = (186, 144, 92)
+    for hx in (-0.12, -0.04, 0.04, 0.12):  # four U hooks under the ledge
+        pts = [(hx, ledge_y - 0.015, -0.012), (hx, 0.035, -0.012)]
+        pts += [(hx, 0.035 - 0.02 * np.sin(a), 0.008 - 0.02 * np.cos(a)) for a in np.linspace(0, np.pi, 10)]
+        pts += [(hx, 0.06, 0.028)]
+        out += _path(pts, hook, 0.0042)
+    return out
+
+
+def build_oak_white_nightstand(c: Ctx) -> list[trimesh.Trimesh]:
+    """Compact 2-drawer nightstand (41 x 41 x 48 cm): light natural oak laminate carcass (flat top, side panels, a
+    bottom shelf and a recessed kick rail) holding two stacked matte white flat drawer fronts, each with a slim angled
+    white metal lip pull centred on its top edge. Front = +Z; the pulls count in the overall depth."""
+    w, h = c.w, c.h
+    lip = 0.02  # how far the pulls stand proud of the drawer fronts
+    d = c.d - lip
+    oak: Color = (214, 178, 128)
+    white: Color = (241, 241, 239)
+    t = 0.018
+    out = [
+        box((w, t, d), (0, h - t / 2, 0), oak),  # top
+        box((w - 2 * t, h - t, 0.008), (0, (h - t) / 2, -d / 2 + 0.004), shade(oak, 0.9)),  # back
+    ]
+    for sx in (-1, 1):
+        out.append(box((t, h - t, d), (sx * (w / 2 - t / 2), (h - t) / 2, 0), shade(oak, 0.97)))  # side panels
+    kick_h = 0.036
+    out.append(box((w - 2 * t, kick_h, t), (0, kick_h / 2, d / 2 - 0.012 - t / 2), shade(oak, 0.86)))  # recessed kick rail
+    out.append(box((w - 2 * t, t, d - 0.01), (0, kick_h + t / 2, 0.0), oak))  # bottom shelf
+    for k in range(5):  # oak grain on the top and the sides
+        gz = -d * 0.4 + k * d * 0.2
+        out.append(box((w * 0.9, 0.0005, 0.0012), (0, h + 0.0002, gz), shade(oak, 0.92)))
+    zone0, zone1 = kick_h + t, h - t
+    out.append(box((w - 2 * t, zone1 - zone0, 0.006), (0, (zone0 + zone1) / 2, d / 2 - 0.03), (70, 64, 58)))  # dark inside, seen in the gaps
+    gap = 0.004
+    dh = (zone1 - zone0 - 3 * gap) / 2
+    for k in range(2):
+        y0 = zone0 + gap + k * (dh + gap)
+        out.append(box((w - 2 * t - 2 * gap, dh, t), (0, y0 + dh / 2, d / 2 - t / 2), white))  # drawer front
+        pull = box((0.1, 0.0035, 0.024), (0, 0, 0.012), (226, 227, 228))  # angled lip pull on the top edge
+        _rot(pull, 28, (1, 0, 0), (0, 0, 0))
+        pull.apply_translation((0, y0 + dh - 0.004, d / 2 - 0.002))
+        out.append(pull)
+        out.append(box((0.1, 0.012, 0.004), (0, y0 + dh - 0.008, d / 2 + 0.001), (226, 227, 228)))  # pull mounting plate
+    for m in out:
+        m.apply_translation((0, 0, -lip / 2))
+    return out
+
+
+def build_low_platform_bed(c: Ctx) -> list[trimesh.Trimesh]:
+    """Low-profile matte white platform bed (123 x 190 cm, 34 cm high with the mattress), no headboard: a plain rail
+    frame whose ends drop to short integrated corner legs, a slatted deck, and a mattress in a crisp white fitted sheet.
+    Bare (no pillows or blankets). Length along Z, head end at -Z."""
+    w, d, h = c.w, c.d, c.h
+    frame: Color = (238, 238, 236)
+    sheet: Color = (247, 247, 246)
+    rail_t = 0.025
+    rail_top = h * 0.5  # ~17 cm: the rails hide the lower third of the mattress
+    leg_h = 0.035
+    rail_h = rail_top - leg_h
+    out: list[trimesh.Trimesh] = []
+    for sx in (-1, 1):
+        out.append(box((rail_t, rail_h, d), (sx * (w / 2 - rail_t / 2), leg_h + rail_h / 2, 0), frame))  # side rails
+    for sz in (-1, 1):
+        out.append(box((w - 2 * rail_t, rail_h, rail_t), (0, leg_h + rail_h / 2, sz * (d / 2 - rail_t / 2)), frame))  # end rails
+    leg = 0.1
+    for sx in (-1, 1):
+        for sz in (-1, 1):  # L-shaped corner legs: the rails carried down to the floor at each corner
+            out.append(box((rail_t, leg_h, leg), (sx * (w / 2 - rail_t / 2), leg_h / 2, sz * (d / 2 - leg / 2)), frame))
+            out.append(box((leg, leg_h, rail_t), (sx * (w / 2 - leg / 2), leg_h / 2, sz * (d / 2 - rail_t / 2)), frame))
+            for along_x in (True, False):  # small rounded shoulder where the leg meets the rail
+                pos = (sx * (w / 2 - leg - 0.006), leg_h - 0.006, sz * (d / 2 - rail_t / 2)) if along_x else (sx * (w / 2 - rail_t / 2), leg_h - 0.006, sz * (d / 2 - leg - 0.006))
+                ext = (0.016, 0.012, rail_t) if along_x else (rail_t, 0.012, 0.016)
+                out.append(rbox(ext, pos, frame, 0.5, 12, 8))
+    deck_y = rail_top - 0.06
+    out.append(box((w - 2 * rail_t, 0.018, d - 2 * rail_t), (0, deck_y - 0.009, 0), shade(frame, 0.92)))  # deck
+    m_h = h - deck_y
+    out.append(rbox((w - 2 * rail_t - 0.008, m_h, d - 2 * rail_t - 0.008), (0, deck_y + m_h / 2, 0), sheet, 0.12, 40, 20))  # mattress
+    return out
+
+
 # category set each pattern may apply to (a bed titled "... with mattress" must not become a mattress)
 SPECIAL: list[tuple[str, tuple[str, ...], Callable[[Ctx], list[trimesh.Trimesh]]]] = [
     (r"STOREDAMM|מתלה קולבים|hook rack", ("decor", "other", "storage"), build_hook_rack),
@@ -1008,7 +1371,6 @@ SPECIAL: list[tuple[str, tuple[str, ...], Callable[[Ctx], list[trimesh.Trimesh]]
     (r"גייטלג|gate-?leg|drop[- ]?leaf|שולחן.*נפתח", ("dining_table",), build_gateleg_table),
     (r"כיסא מתקפל|folding chair", ("chair",), build_folding_chair),
     (r"tami ?4|טמי ?4|water bar|בר מים", ("appliance", "other"), build_water_bar),
-    (r"מקפיא עליון|top.?freezer", ("appliance", "other"), build_top_freezer_fridge),
     (r"שישם|sheesham|rustic coffee", ("coffee_table",), build_rustic_coffee_table),
     (r"טלוויזיה.*(אינץ|inch)|\d{2}[\"']? ?inch|smart ?tv|QLED|OLED|\bLED TV", ("appliance", "other"), build_tv),
     (r"ספה פינתית נפתחת|L[- ]?shaped sleeper|sleeper sectional", ("sofa",), build_l_sectional),
@@ -1027,7 +1389,24 @@ SPECIAL: list[tuple[str, tuple[str, ...], Callable[[Ctx], list[trimesh.Trimesh]]
 ]
 
 
-def special_builder(title: str, category: str) -> Callable[[Ctx], list[trimesh.Trimesh]] | None:
+# built for one owned item: store fridges are modelled from their own title by procedural_rules.build_fridge
+OWNED_ONLY: list[tuple[str, tuple[str, ...], Callable[[Ctx], list[trimesh.Trimesh]]]] = [
+    (r"מקפיא עליון|top.?freezer", ("appliance", "other"), build_top_freezer_fridge),
+    (r"מראת עמידה|floor mirror|standing mirror", ("decor", "other"), _fitted(build_arched_floor_mirror)),
+    (r"גיטרה|guitar", ("other", "decor"), _fitted(build_guitar_gig_bag)),
+    (r"סל כביסה|laundry (hamper|basket)", ("other", "decor", "storage"), _fitted(build_laundry_hamper)),
+    (r"מדף קיר.*אורן|pine wall shelf", ("decor", "other", "storage"), _fitted(build_pine_wall_shelf, wall_back=True)),
+    (r"מדף קשת|rainbow shelf", ("decor", "other", "storage"), _fitted(build_rattan_rainbow_shelf, wall_back=True)),
+    (r"שידת לילה|nightstand|bedside table", ("storage", "other", "decor"), build_oak_white_nightstand),
+    (r"מיטת במה|platform bed", ("bed",), build_low_platform_bed),
+]
+
+
+def special_builder(title: str, category: str, owned: bool = False) -> Callable[[Ctx], list[trimesh.Trimesh]] | None:
+    if owned:
+        for pattern, cats, builder in OWNED_ONLY:
+            if category in cats and re.search(pattern, title or "", re.IGNORECASE):
+                return builder
     for pattern, cats, builder in SPECIAL:
         if category in cats and re.search(pattern, title or "", re.IGNORECASE):
             return builder

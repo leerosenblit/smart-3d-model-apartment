@@ -271,6 +271,18 @@ describe('L-shaped fitted kitchen', () => {
     expect(Math.hypot(oven.xCm - tower.xCm, oven.zCm - tower.zCm)).toBeLessThan(15)
   })
 
+  it('makes the cabinet over the fridge full depth, in line with the tower front', () => {
+    const tower = items.find((i) => i.fixture === 'kitchen_tower')!
+    const bridge = items.find((i) => i.title === 'ארון גשר מעל המקרר')!
+    const fridge = of(owned.fridge!)[0]
+    expect(bridge.depthCm).toBe(tower.depthCm)
+    // same row: the tower and the bridge share their depth axis, so their centres sit at the same distance from the wall
+    const rad = (tower.rotationDeg * Math.PI) / 180
+    const depthAxis = (i: PlacedItem) => -i.xCm * Math.sin(rad) + i.zCm * Math.cos(rad)
+    expect(depthAxis(bridge)).toBeCloseTo(depthAxis(tower), 0)
+    expect(bridge.elevationCm).toBeGreaterThanOrEqual(fridge.heightCm)
+  })
+
   it('hangs the wall units high and keeps every floor unit clear of walls and each other', () => {
     for (const u of items.filter((i) => i.fixture === 'kitchen_upper')) expect(u.elevationCm).toBeGreaterThanOrEqual(150)
     const shapes = walls.map(meshShape)

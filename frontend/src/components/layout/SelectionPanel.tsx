@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { useFloor } from '../../hooks/useFloor'
 import { regenerateModel } from '../../hooks/useModelGeneration'
-import { useAppStore } from '../../store/useAppStore'
-import { isVintageCabinet } from '../../utils/customModels'
+import { OPENING_DEFAULTS, useAppStore } from '../../store/useAppStore'
+import { isBuiltInModel, paintOptionsFor } from '../../utils/customModels'
 import { computeClearances, wallLength } from '../../utils/geometry'
 import { PaintPanel } from './PaintPanel'
 import { formatCm, formatDims, formatIls } from '../../utils/format'
@@ -190,7 +190,7 @@ export function SelectionPanel() {
                 />
               </div>
             )}
-            {!item.fixture && (
+            {!isBuiltInModel(item) && (
               <button className="btn" onClick={() => void regenerateModel(item.productId)} title="צור מחדש את מודל התלת-ממד של המוצר" data-testid="regen-model">
                 🔄 מודל חדש
               </button>
@@ -202,7 +202,7 @@ export function SelectionPanel() {
               🗑 מחק
             </button>
           </div>
-          {isVintageCabinet(item) && <PaintPanel item={item} />}
+          {paintOptionsFor(item) && <PaintPanel item={item} options={paintOptionsFor(item)!} />}
           {clearances.length > 0 && (
             <div className="flex flex-wrap gap-1.5 text-[11px]" data-testid="clearances">
               <span className="font-semibold text-slate-500">מרווחים:</span>
@@ -327,15 +327,35 @@ export function SelectionPanel() {
 
       {opening && (
         <div className="flex flex-wrap items-end gap-2">
-          <span className="pb-1 text-sm font-bold text-slate-800">{opening.kind === 'door' ? '🚪 דלת' : '🪟 חלון'}</span>
+          <span className="pb-1 text-sm font-bold text-slate-800">{opening.kind === 'door' ? '🚪 דלת' : opening.kind === 'passage' ? '🔨 שבירת קיר' : '🪟 חלון'}</span>
           <Num label='רוחב (ס"מ)' value={opening.widthCm} min={20} onChange={(v) => st().updateOpening(opening.id, { widthCm: Math.max(20, v) })} testId="opening-width" />
-          <Num label='גובה (ס"מ)' value={opening.heightCm} min={20} onChange={(v) => st().updateOpening(opening.id, { heightCm: Math.max(20, v) })} testId="opening-height" />
-          <Num label='סף תחתון (ס"מ)' value={opening.sillCm} min={0} onChange={(v) => st().updateOpening(opening.id, { sillCm: Math.max(0, v) })} testId="opening-sill" />
+          {opening.kind !== 'passage' && (
+            <>
+              <Num label='גובה (ס"מ)' value={opening.heightCm} min={20} onChange={(v) => st().updateOpening(opening.id, { heightCm: Math.max(20, v) })} testId="opening-height" />
+              <Num label='סף תחתון (ס"מ)' value={opening.sillCm} min={0} onChange={(v) => st().updateOpening(opening.id, { sillCm: Math.max(0, v) })} testId="opening-sill" />
+            </>
+          )}
           <Num label='מיקום לאורך הקיר' value={opening.offsetCm} min={0} onChange={(v) => st().updateOpening(opening.id, { offsetCm: Math.max(0, v) })} />
-          <div className="flex gap-1 pb-0.5">
-            {[0, 30, 110].map((s) => (
-              <button key={s} className={`chip ${opening.sillCm === s ? 'chip-active' : ''}`} onClick={() => st().updateOpening(opening.id, { sillCm: s })}>
-                סף {s}
+          {opening.kind !== 'passage' && (
+            <div className="flex gap-1 pb-0.5">
+              {[0, 30, 110].map((s) => (
+                <button key={s} className={`chip ${opening.sillCm === s ? 'chip-active' : ''}`} onClick={() => st().updateOpening(opening.id, { sillCm: s })}>
+                  סף {s}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-1 pb-0.5" data-testid="opening-kind">
+            {(['door', 'window', 'passage'] as const).map((k) => (
+              <button
+                key={k}
+                className={`chip ${opening.kind === k ? 'chip-active' : ''}`}
+                onClick={() =>
+                  opening.kind !== k &&
+                  st().updateOpening(opening.id, { kind: k, heightCm: OPENING_DEFAULTS[k].heightCm, sillCm: OPENING_DEFAULTS[k].sillCm })
+                }
+              >
+                {k === 'door' ? 'דלת' : k === 'window' ? 'חלון' : 'שבירת קיר'}
               </button>
             ))}
           </div>

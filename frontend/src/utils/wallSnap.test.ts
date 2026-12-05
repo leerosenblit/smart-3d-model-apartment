@@ -32,6 +32,12 @@ describe('snapWallPoint', () => {
     expect(s.guides).toHaveLength(1)
   })
 
+  it('takes the corner when the cursor is on the wall a little short of its end', () => {
+    // 15 cm along the wall from the corner: outside the plain corner catch, but no grid step just short of it
+    const s = snapWallPoint({ x: 106, y: 285 }, [existing], opts)
+    expect(s).toMatchObject({ kind: 'endpoint', point: { x: 103.4, y: 300 } })
+  })
+
   it('ignores the walls being dragged', () => {
     const s = snapWallPoint({ x: 104, y: 150 }, [existing], { ...opts, exclude: new Set(['w1']) })
     expect(s.kind).not.toBe('wall')

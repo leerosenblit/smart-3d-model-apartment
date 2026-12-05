@@ -4,57 +4,12 @@ import * as THREE from 'three'
 import type { PaintSettings } from '../../types'
 import { DEFAULT_PAINT, HARDWARE_FINISHES } from '../../utils/customModels'
 import { cmToM } from '../../utils/units'
+import { grainTexture, STAINED_OAK } from './woodGrain'
 
 // Reference size of the model (m); the placed item's real size scales it.
 const W = 0.65
 const D = 0.4
 const H = 0.7
-
-/** Wood-grain canvas texture: warm stained oak (colour) or the same grain as soft luminance (to tint with paint). */
-function grainTexture(colour: boolean): THREE.CanvasTexture {
-  const size = 256
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = size
-  const g = canvas.getContext('2d')!
-  g.fillStyle = colour ? '#74441f' : '#e6e6e6'
-  g.fillRect(0, 0, size, size)
-  let seed = 7 // same grain for both so painted wood keeps the oak's pattern
-  const rnd = () => {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647
-  }
-  for (let i = 0; i < 380; i++) {
-    const x = rnd() * size
-    const w = 0.6 + rnd() * 2.6
-    const dark = rnd() < 0.62
-    const a = 0.05 + rnd() * 0.2
-    g.fillStyle = colour ? (dark ? `rgba(40,20,8,${a})` : `rgba(190,130,70,${a * 0.8})`) : dark ? `rgba(90,90,90,${a * 0.55})` : `rgba(255,255,255,${a * 0.5})`
-    g.beginPath()
-    g.moveTo(x, 0)
-    const wob = (rnd() - 0.5) * 14
-    g.bezierCurveTo(x + wob, size * 0.33, x - wob, size * 0.66, x + wob * 0.4, size)
-    g.lineTo(x + w + wob * 0.4, size)
-    g.bezierCurveTo(x + w - wob, size * 0.66, x + w + wob, size * 0.33, x + w, 0)
-    g.fill()
-  }
-  for (let k = 0; k < 14; k++) {
-    // a few oval knots / cathedral figures
-    const x = rnd() * size
-    const y = rnd() * size
-    g.strokeStyle = colour ? 'rgba(45,22,8,0.25)' : 'rgba(80,80,80,0.12)'
-    g.lineWidth = 1
-    for (let r = 2; r < 9; r += 2) {
-      g.beginPath()
-      g.ellipse(x, y, r * 0.8, r * 3.2, 0, 0, Math.PI * 2)
-      g.stroke()
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
-  return tex
-}
 
 interface Props {
   widthCm: number
@@ -71,8 +26,8 @@ interface Props {
  * Origin = bottom-centre on the floor, front = +z.
  */
 export function VintageCabinet({ widthCm, depthCm, heightCm, paint = DEFAULT_PAINT }: Props) {
-  const oakMap = useMemo(() => grainTexture(true), [])
-  const grayMap = useMemo(() => grainTexture(false), [])
+  const oakMap = useMemo(() => grainTexture(STAINED_OAK), [])
+  const grayMap = useMemo(() => grainTexture(), [])
   const painted = paint.color !== null
   const oak = useMemo(() => new THREE.MeshStandardMaterial({ map: oakMap, roughness: 0.5, metalness: 0 }), [oakMap])
   const paintMat = useMemo(

@@ -40,13 +40,33 @@ class ColorsOut(BaseModel):
     handle: Optional[str] = Field(None, description="#rrggbb of the handles")
 
 
+class StorageOut(BaseModel):
+    side: Literal["left", "right"] = Field(description="end of the desk the unit stands at, as seen from the front")
+    width_cm: Optional[float] = None
+    sections: list[SectionOut] = Field(description="the unit's fronts from TOP to BOTTOM (drawers / door / open shelves)")
+
+
 class SpecOut(BaseModel):
     shape: Optional[Literal["rect", "rounded_ends", "rounded"]] = Field(
         None, description="plan outline: square corners, rounded ends / corners, or fully oval / round")
     corner_radius_cm: Optional[float] = None
-    base: Optional[Literal["metal_frame", "metal_legs", "wood_legs", "panel_legs", "plinth", "floating", "none"]] = Field(
-        None, description="metal_frame = metal rails under the body with legs; panel_legs = two slab legs; "
-                          "plinth = recessed closed base; none = the body sits on the floor")
+    base: Optional[Literal["metal_frame", "metal_legs", "wood_legs", "panel_legs", "plinth", "floating", "none",
+                           "trestle", "adjustable"]] = Field(
+        None, description="metal_frame = metal rails under the body with legs (on a desk: closed rectangular metal "
+                          "end frames); panel_legs = slab legs; plinth = recessed closed base; none = the body sits on "
+                          "the floor; trestle = A-frame trestles; adjustable = sit-stand columns on feet")
+    storage: Optional[list[StorageOut]] = Field(None, description="DESKS: storage units built in at the ends of the top")
+    modesty_panel_cm: Optional[float] = Field(None, description="DESKS: height of the panel under the top at the back")
+    desk_drawer: Optional[bool] = Field(None, description="DESKS: a shallow drawer directly under the top")
+    lower_shelf: Optional[bool] = Field(None, description="DESKS: a shelf near the floor between the legs")
+    hutch: Optional[bool] = Field(None, description="DESKS: shelves standing on the desk top")
+    corner: Optional[bool] = Field(None, description="DESKS: L-shaped corner desk")
+    glass_top: Optional[bool] = None
+    fridge_layout: Optional[Literal["top_freezer", "bottom_freezer", "side_by_side", "french", "four_door", "single"]] = Field(
+        None, description="FRIDGES: where the freezer is / how the doors are arranged")
+    freezer_frac: Optional[float] = Field(None, description="FRIDGES: share of the front height taken by the freezer door(s)")
+    finish: Optional[Literal["white", "steel", "dark_steel", "black", "beige", "glass_black", "glass_white", "glass_silver",
+                             "glass_beige"]] = Field(None, description="FRIDGES: door finish")
     leg_height_cm: Optional[float] = None
     leg_style: Optional[Literal["taper", "straight", "hairpin", "splayed"]] = None
     sections: Optional[list[SectionOut]] = Field(None, description="front sections from left to right as seen in the photo")
@@ -57,7 +77,8 @@ class SpecOut(BaseModel):
     colors: Optional[ColorsOut] = None
 
 
-PROMPT = """You describe a piece of furniture from its product photo so a procedural 3D modeller can rebuild it.
+PROMPT = """You describe a piece of furniture or an appliance from its product photo so a procedural 3D modeller
+can rebuild it. Fill the fields that belong to its kind (the DESKS / FRIDGES fields only for those).
 
 Product: {title}
 Category: {category}

@@ -49,6 +49,8 @@ class Product(SQLModel, table=True):
     details: Optional[str] = None
     #: JSON model spec read from the product photo by a vision model (see services/model_spec.py)
     model_spec: Optional[str] = None
+    #: JSON spec keys read from the photo offline by the CLIP classifiers (see services/photo_attrs.py); "{}" = read, nothing confident
+    photo_spec: Optional[str] = None
     updated_at: datetime = Field(default_factory=utcnow)
 
 

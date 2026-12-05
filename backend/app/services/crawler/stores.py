@@ -14,7 +14,7 @@ import logging
 import re
 from collections import Counter, defaultdict
 from typing import Any, Optional
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from .common import (
     classify_he,
@@ -277,7 +277,7 @@ def ace_page_description(html: str) -> str:
         if i < 0:
             break
         pos = i + 1
-        seg = re.sub(r"(?is)<(script|style).*?</>", " ", html[max(0, i - 9000) : i])
+        seg = re.sub(r"(?is)<(script|style).*?</\1>", " ", html[max(0, i - 9000) : i])
         chunks.append(clean_text(re.sub(r"<[^>]+>", " ", seg))[-3500:])
     return " ".join(chunks)
 
@@ -492,6 +492,196 @@ class ShwStore(Store):
         return rows or None
 
 
+# --------------------------------------------------------------------------- Bug (bug.co.il): Samsung and Sharp fridges
+
+BUG_HOST = "https://www.bug.co.il"
+#: top-freezer fridges only (the category also lists a few promoted bottom-freezer models: filtered by URL)
+BUG_FRIDGE_CATEGORIES = ("350-מקררי-מקפיא-עליון",)
+BUG_URL_MUST = "מקפיא-עליון"
+BUG_BRANDS = ("samsung", "sharp")
+BUG_MAX_PAGES = 15
+# product pages end in "-<brand>-<numeric id>", e.g. /מקרר-מקפיא-עליון-604-ליטר-sharp-95723452542
+_BUG_PRODUCT_RE = re.compile(r'href="(/[^"?#]*-(%s)-\d{6,})"' % "|".join(BUG_BRANDS), re.I)
+
+
+def bug_title(page_html: str, fallback: str) -> str:
+    """The page heading carries the model code ("מקרר מקפיא עליון - 604 ליטר Sharp SJ-GTR820G-BK שארפ - SHARP");
+    keep it, minus the trailing Hebrew / upper-case brand repeats."""
+    m = re.search(r"<h1[^>]*>(.*?)</h1>", page_html, re.S | re.I)
+    t = clean_text(strip_html(m.group(1))) if m else ""
+    if not t:
+        return fallback
+    t = re.sub(r"^(סמסונג|שארפ)\s*-\s*(SAMSUNG|SHARP)\s+", "", t)
+    t = re.sub(r"\s+-\s+(SAMSUNG|SHARP)\s*$", "", t)
+    t = re.sub(r"\s+(סמסונג|שארפ)\s*$", "", t)
+    return t.strip() or fallback
+
+
+class BugStore(Store):
+    """Samsung and Sharp fridges from Bug's fridge categories (robots.txt allows the catalogue).
+    Brand stores themselves don't work here: Samsung loads sizes with JavaScript, Sharp has no Israeli shop."""
+
+    key = "bug"
+    store_name = "באג"
+    host = "www.bug.co.il"
+
+    async def discover(self, http: PoliteClient) -> list[dict]:
+        cands: list[dict] = []
+        seen: set[str] = set()
+        self.discovery_complete = True
+        for cat in BUG_FRIDGE_CATEGORIES:
+            base = f"{BUG_HOST}/{quote(cat)}"
+            for page in range(1, BUG_MAX_PAGES + 1):
+                text = await _get_text(http, base if page == 1 else f"{base}?page={page}")
+                if text is None:
+                    self.discovery_complete = False
+                    break
+                found = 0
+                for path, _brand in _BUG_PRODUCT_RE.findall(text):
+                    path = _html.unescape(path)
+                    if BUG_URL_MUST not in unquote(path):
+                        continue
+                    url = BUG_HOST + quote(path, safe="/-%")
+                    if url in seen:
+                        continue
+                    seen.add(url)
+                    found += 1
+                    cands.append({"url": url, "category": "appliance", "title": ""})
+                if f"page={page + 1}" not in text:
+                    break
+            log.info("bug: %s -> %d candidates so far", cat, len(cands))
+        return cands
+
+    async def fetch(self, http: PoliteClient, cand: dict) -> Optional[dict]:
+        from ..scraper import parse_html
+
+        r = await http.get(cand["url"])
+        if r is None:
+            return None
+        d = parse_html(r.text, cand["url"])
+        return {
+            "title": bug_title(r.text, d.get("title") or ""),
+            "category": "appliance",
+            "price_ils": d.get("price_ils"),
+            "width_cm": d.get("width_cm"),
+            "depth_cm": d.get("depth_cm"),
+            "height_cm": d.get("height_cm"),
+            "image_url": d.get("image_url"),
+            "store_name": self.store_name,
+        }
+
+
+# --------------------------------------------------------------------------- City Deal (citydeal.co.il): Sharp and Samsung top-freezer fridges
+
+CITYDEAL_HOST = "https://www.citydeal.co.il"
+CITYDEAL_CATEGORY = "מקרר-מקפיא-עליון"
+CITYDEAL_MAX_PAGES = 30
+_CITYDEAL_LINK_RE = re.compile(r'href="(?:https://(?:www\.)?citydeal\.co\.il)?(/product/[^"#?]+)"')
+_FRIDGE_BRAND_RE = re.compile(r"sharp|samsung|שארפ|סמסונג", re.I)
+_NOT_TOP_FREEZER_RE = re.compile(r"מקפיא תחתון|[34] דלתות|side ?by ?side|\bSBS\b|french|מקרר יין|משרדי|מקרר מיני|מיני בר", re.I)
+# the spec block, in either layout: "רוחב: 70 | עומק: 72 | גובה: 177" or "רוחב: | 80 ס"מ | גובה: | 175 ס"מ ..."
+# (a bare "<label>:" only: "רוחב נדרש לנישה:" / "רוחב מינימלי:" are the niche, not the fridge)
+# depth is the footprint with the doors: "עומק גוף" (body only, 10 cm less) is skipped when the page gives both
+_CITYDEAL_LABELS = (("width", "רוחב"), ("depth", "עומק(?! גוף)"), ("height", "גובה"))
+# words a label may carry: "רוחב המקרר", "גובה כולל ציר", "עומק כולל ידית", "רוחב בס״מ" (but not "רוחב נישה")
+_LABEL_TAIL = r"(?: (?:המקרר|גוף|כולל (?:ה?דלתות|ציר|צירים|ידית|ידיות|רגליות)|בס[״\"]מ))*"
+_NUM = r"(\d+(?:\.\d+)?)(?!\d|\s?-)"  # not the first half of a "61-70" range
+# label first: "רוחב: 70", "רוחב המקרר | 70 ס״מ", "רוחב | 82." -- a value after a bare space ("רוחב 73 ס״מ, גובה 188")
+# is prose or the box size, so a ":" or a cell break is required
+# one cell each: "| גובה 186 | רוחב 83.1 | עומק 75.7 |", "| רוחב 80 ס"מ | עומק 73.5 ס"מ |"
+# value first: "61 ס״מ | רוחב | 176.7 ס״מ | גובה ...", "70 | רוחב בס״מ | 178.5 | גובה כולל ציר בס״מ"
+# The label-first forms are read together in page order; the value-first form only when they find nothing in range.
+_CITYDEAL_DIM_RE = {k: ((re.compile(r"(?<![\w])%s%s(?::|\s?\|)[\s|]*%s" % (he, _LABEL_TAIL, _NUM)),
+                         re.compile(r"(?:^|\| )%s%s %s\.?(?: ?ס[״\"]מ)? ?(?:\||$)" % (he, _LABEL_TAIL, _NUM))),
+                        (re.compile(r"(?<![\d.])%s(?: ?ס[״\"]מ)? \| %s%s ?(?:\||$)" % (_NUM, he, _LABEL_TAIL)),))
+                    for k, he in _CITYDEAL_LABELS}
+# "רוחב × גובה × עומק | 70 × 168 × 72.6 | ס״מ"
+_CITYDEAL_WHD_RE = re.compile(r"רוחב × גובה × עומק \| (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?)")
+_FRIDGE_DIM_RANGE = {"width": (45, 130), "depth": (50, 95), "height": (100, 220)}
+
+
+def citydeal_dims(page_html: str) -> dict[str, float]:
+    """Width / depth / height from the page's spec block. The generic parser is not used for sizes here: it picks up
+    "120" from the site menu's "מקרר רוחב 120 ס״מ" link on every page."""
+    body = re.sub(r"(?s)<(script|style)\b.*?</\1>", " ", page_html)
+    text = re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", " | ", body)))
+    text = re.sub(r"(\|\s*)+", "| ", text)
+    out: dict[str, float] = {}
+    for key, groups in _CITYDEAL_DIM_RE.items():
+        lo, hi = _FRIDGE_DIM_RANGE[key]
+        for group in groups:
+            hits = sorted((m.start(), float(m.group(1))) for r in group for m in r.finditer(text))
+            v = next((v for _, v in hits if lo <= v <= hi), None)
+            if v is not None:
+                out[key] = v
+                break
+    m = _CITYDEAL_WHD_RE.search(text)
+    if len(out) < 3 and m:
+        whd = {"width": float(m.group(1)), "height": float(m.group(2)), "depth": float(m.group(3))}
+        if all(_FRIDGE_DIM_RANGE[k][0] <= v <= _FRIDGE_DIM_RANGE[k][1] for k, v in whd.items()):
+            out = whd
+    return out if len(out) == 3 else {}
+
+
+class CityDealStore(Store):
+    """Sharp (official dealer) and Samsung top-freezer two-door fridges. robots.txt allows the catalogue."""
+
+    key = "citydeal"
+    store_name = "סיטי דיל"
+    host = "www.citydeal.co.il"
+
+    async def discover(self, http: PoliteClient) -> list[dict]:
+        base = f"{CITYDEAL_HOST}/category/{quote(CITYDEAL_CATEGORY)}"
+        cands: list[dict] = []
+        seen: set[str] = set()
+        self.discovery_complete = True
+        for page in range(1, CITYDEAL_MAX_PAGES + 1):
+            text = await _get_text(http, base if page == 1 else f"{base}?page={page}")
+            if text is None:
+                self.discovery_complete = False
+                break
+            new = 0
+            for path in _CITYDEAL_LINK_RE.findall(text):
+                url = CITYDEAL_HOST + path
+                if url in seen:
+                    continue
+                seen.add(url)
+                new += 1
+                if _FRIDGE_BRAND_RE.search(unquote(path)):
+                    cands.append({"url": url, "category": "appliance", "title": ""})
+            if not new or f"page={page + 1}" not in text:
+                break
+        log.info("citydeal: %d Sharp / Samsung candidates", len(cands))
+        return cands
+
+    async def fetch(self, http: PoliteClient, cand: dict) -> Optional[dict]:
+        from ..scraper import parse_html
+
+        r = await http.get(cand["url"])
+        if r is None:
+            return None
+        d = parse_html(r.text, cand["url"])
+        title = d.get("title") or ""
+        # only two-door top-freezer fridges of the two brands: the category also shows promoted 4-door / bottom-freezer
+        # models, and some top-freezers are titled just "מקרר 2 דלתות"
+        if not _FRIDGE_BRAND_RE.search(title) or _NOT_TOP_FREEZER_RE.search(title) or not (
+            "מקפיא עליון" in title or "2 דלתות" in title
+        ):
+            return None
+        title = re.sub(r"\s*[|]\s*(משלוח|יבואן).*$", "", title).strip()
+        dims = citydeal_dims(r.text)
+        return {
+            "title": title,
+            "category": "appliance",
+            "price_ils": d.get("price_ils"),
+            "width_cm": dims.get("width"),
+            "depth_cm": dims.get("depth"),
+            "height_cm": dims.get("height"),
+            "image_url": d.get("image_url"),
+            "store_name": self.store_name,
+        }
+
+
 _BABY_ONLY_DENY =re.compile(r"בגדי|הנקה|צעצוע|משחק|טיולון|עגלות|מושבי בטיחות|הנקה|האכלה|חיתול|רחצה")
 
 STORES: dict[str, Store] = {
@@ -505,5 +695,7 @@ STORES: dict[str, Store] = {
         ShopifyStore("homestyle", "הום סטייל", "www.homestyle.co.il"),
         ShopifyStore("foxhome", "פוקס הום", "www.foxhome.co.il"),
         ShwStore(),
+        BugStore(),
+        CityDealStore(),
     ]
 }

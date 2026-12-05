@@ -399,8 +399,9 @@ def is_rug(title: str) -> bool:
 def normalize_dims(
     category: str, w: float, d: float, h: float, *, round_item: bool = False
 ) -> tuple[float, float, float]:
-    """width >= depth for every category except beds (a bed's footprint orientation is fixed) and round items."""
-    if category != "bed" and not round_item and w < d:
+    """width >= depth for every category except beds (a bed's footprint orientation is fixed), appliances (a 61 cm
+    wide fridge is 67 cm deep; the store's labelled sizes are already right) and round items."""
+    if category not in ("bed", "appliance") and not round_item and w < d:
         w, d = d, w
     return w, d, h
 

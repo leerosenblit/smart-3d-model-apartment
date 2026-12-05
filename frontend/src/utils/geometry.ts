@@ -134,6 +134,12 @@ export function snapWallPoint(
     const len = wallLength(w)
     const d = wallDir(w)
     let off = hit.offsetCm
+    // close to the wall's own end: take the corner itself, never a grid step just short of it
+    const reach = Math.max(o.thr * 1.5, w.thicknessCm)
+    if (off <= reach || len - off <= reach) {
+      const q = off <= len - off ? { x: w.x1, y: w.y1 } : { x: w.x2, y: w.y2 }
+      return { point: q, kind: 'endpoint', guides: [] }
+    }
     const axisX = Math.abs(d.y) < 1e-6
     const axisY = Math.abs(d.x) < 1e-6
     // line up with a corner along the wall if one is close, else round to the grid when the wall is straight
@@ -369,6 +375,23 @@ export interface WallCutouts {
   notches: { x0: number; x1: number; top: number }[]
   /** openings with a sill (windows): rectangular holes */
   holes: { x0: number; x1: number; y0: number; y1: number }[]
+  /** broken-through stretches (passages): no wall at all, floor to ceiling */
+  gaps: { x0: number; x1: number }[]
+}
+
+/** [a, b] ranges minus the `cut` ranges. */
+function subtractRanges(ranges: [number, number][], cut: [number, number][]): [number, number][] {
+  let out = ranges
+  for (const [c0, c1] of cut) {
+    out = out.flatMap(([a, b]): [number, number][] => {
+      if (c1 <= a || c0 >= b) return [[a, b]]
+      const r: [number, number][] = []
+      if (c0 > a) r.push([a, c0])
+      if (c1 < b) r.push([c1, b])
+      return r
+    })
+  }
+  return out
 }
 
 function mergeIntervals(iv: [number, number][]): [number, number][] {
@@ -392,7 +415,14 @@ export function computeWallCutouts(openings: Opening[], length: number, height: 
   const doors: [number, number][] = []
   const windows: { x0: number; x1: number; y0: number; y1: number }[] = []
   const doorTop = new Map<string, number>()
+  const passages: [number, number][] = []
   for (const o of openings) {
+    if (o.kind === 'passage') {
+      const x0 = clamp(o.offsetCm - o.widthCm / 2, 0, length)
+      const x1 = clamp(o.offsetCm + o.widthCm / 2, 0, length)
+      if (x1 - x0 >= 2) passages.push([x0, x1])
+      continue
+    }
     const x0 = clamp(o.offsetCm - o.widthCm / 2, margin, length - margin)
     const x1 = clamp(o.offsetCm + o.widthCm / 2, margin, length - margin)
     if (x1 - x0 < 2) continue
@@ -440,7 +470,18 @@ export function computeWallCutouts(openings: Opening[], length: number, height: 
       if (h.x1 - (prev.x1 + 2) >= 5) clean.push({ ...h, x0: prev.x1 + 2 })
     } else clean.push(h)
   }
-  return { notches, holes: clean }
+  // a broken-through stretch takes everything in it: door notches and window holes are cut back to its edges
+  const gaps = mergeIntervals(passages)
+  if (!gaps.length) return { notches, holes: clean, gaps: [] }
+  return {
+    notches: notches.flatMap((n) =>
+      subtractRanges([[n.x0, n.x1]], gaps).filter(([a, b]) => b - a >= 2).map(([x0, x1]) => ({ x0, x1, top: n.top })),
+    ),
+    holes: clean.flatMap((h) =>
+      subtractRanges([[h.x0, h.x1]], gaps).filter(([a, b]) => b - a >= 5).map(([x0, x1]) => ({ ...h, x0, x1 })),
+    ),
+    gaps: gaps.map(([x0, x1]) => ({ x0, x1 })),
+  }
 }
 
 /** Bounding box of walls + items (plan cm). Falls back to a default room-sized box. */
@@ -573,4 +614,82 @@ export function findWalkStart(
     }
   }
   return best ? best.p : fallback
+}
+
+// ---- joining straight wall runs
+
+/** Two walls make one straight run when they are parallel, on the same line, equally thick and meet end to end. */
+function straightJoin(a: Wall, b: Wall, tol = 1): { aEnd: 1 | 2; bFar: Point } | null {
+  if (Math.abs(a.thicknessCm - b.thicknessCm) > 0.5) return null
+  const la = wallLength(a)
+  const lb = wallLength(b)
+  if (la < tol || lb < tol) return null
+  const da = wallDir(a)
+  const db = wallDir(b)
+  if (Math.abs(da.x * db.y - da.y * db.x) > 0.01) return null
+  const ea: Point[] = [{ x: a.x1, y: a.y1 }, { x: a.x2, y: a.y2 }]
+  const eb: Point[] = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y2 }]
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 2; j++) {
+      if (dist(ea[i], eb[j]) > tol) continue
+      const far = eb[1 - j]
+      // b's far end has to be on a's line and beyond the shared corner (they touch, not overlap)
+      const rel = { x: far.x - a.x1, y: far.y - a.y1 }
+      if (Math.abs(rel.x * da.y - rel.y * da.x) > 0.5) return null
+      const along = rel.x * da.x + rel.y * da.y
+      if (i === 1 ? along <= la + tol / 2 : along >= -tol / 2) return null
+      return { aEnd: (i + 1) as 1 | 2, bFar: far }
+    }
+  }
+  return null
+}
+
+/**
+ * Joins every wall that continues another in a straight line into one wall (e.g. a wall drawn on from the end of an
+ * existing one). The surviving wall keeps its id and direction; openings on either piece stay where they are in the room.
+ * `only` limits it to joins that involve these walls (default: all walls).
+ */
+export function joinStraightWalls(
+  walls: Wall[],
+  openings: Opening[],
+  only?: Iterable<string>,
+): { walls: Wall[]; openings: Opening[]; changed: boolean } {
+  let ws = walls.slice()
+  let os = openings
+  const focus = only ? new Set(only) : null
+  const fresh = new Set(only ?? [])
+  let changed = false
+  for (let guard = 0; guard < 200; guard++) {
+    let hit: { a: Wall; b: Wall; aEnd: 1 | 2; bFar: Point } | null = null
+    outer: for (const a of ws) {
+      for (const b of ws) {
+        if (a === b || (focus && !focus.has(a.id) && !focus.has(b.id))) continue
+        // keep the wall that was there first (not in `only`) so its id and openings stay put
+        if (fresh.has(a.id) && !fresh.has(b.id)) continue
+        const j = straightJoin(a, b)
+        if (j) {
+          hit = { a, b, ...j }
+          break outer
+        }
+      }
+    }
+    if (!hit) break
+    const { a, b, aEnd, bFar } = hit
+    const merged: Wall = aEnd === 2 ? { ...a, x2: bFar.x, y2: bFar.y } : { ...a, x1: bFar.x, y1: bFar.y }
+    const len = wallLength(merged)
+    const md = wallDir(merged)
+    os = os.map((o) => {
+      const src = o.wallId === a.id ? a : o.wallId === b.id ? b : null
+      if (!src) return o
+      const sd = wallDir(src)
+      const cx = src.x1 + sd.x * o.offsetCm
+      const cy = src.y1 + sd.y * o.offsetCm
+      const off = (cx - merged.x1) * md.x + (cy - merged.y1) * md.y
+      return { ...o, wallId: a.id, offsetCm: Math.max(0, Math.min(len, Math.round(off * 10) / 10)) }
+    })
+    ws = ws.filter((w) => w !== b).map((w) => (w === a ? merged : w))
+    if (focus && focus.has(b.id)) focus.add(a.id)
+    changed = true
+  }
+  return { walls: changed ? ws : walls, openings: changed ? os : openings, changed }
 }

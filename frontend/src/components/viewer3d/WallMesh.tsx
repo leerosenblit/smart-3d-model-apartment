@@ -9,8 +9,8 @@ import { walkState } from './floor'
 /**
  * Extruded wall with real cutouts. Local frame: x along the wall (start → end), y up, z thickness.
  * Doors are notches carved from the bottom edge; windows are holes with sill height, so the wall
- * above (lintel) and below (sill) stays solid. Each end is extended by half the thickness so
- * corners meet cleanly.
+ * above (lintel) and below (sill) stays solid. A broken-through stretch (passage) splits the wall into
+ * separate pieces. Each end is extended by half the thickness so corners meet cleanly.
  */
 export function WallMesh({ wall, openings, ceilingHeightCm }: { wall: Wall; openings: Opening[]; ceilingHeightCm: number }) {
   const selected = useAppStore((s) => s.selected?.type === 'wall' && s.selected.id === wall.id)
@@ -23,36 +23,50 @@ export function WallMesh({ wall, openings, ceilingHeightCm }: { wall: Wall; open
     const shifted = openings.map((o) => ({ ...o, offsetCm: o.offsetCm + ext }))
     const cut = computeWallCutouts(shifted, length, H)
 
-    const shape = new THREE.Shape()
-    shape.moveTo(0, 0)
-    for (const n of [...cut.notches].sort((a, b) => a.x0 - b.x0)) {
-      shape.lineTo(cmToM(n.x0), 0)
-      shape.lineTo(cmToM(n.x0), cmToM(n.top))
-      shape.lineTo(cmToM(n.x1), cmToM(n.top))
-      shape.lineTo(cmToM(n.x1), 0)
+    // the wall between broken-through stretches, each piece its own outline
+    const pieces: [number, number][] = []
+    let from = 0
+    for (const g of cut.gaps) {
+      if (g.x0 - from >= 1) pieces.push([from, g.x0])
+      from = Math.max(from, g.x1)
     }
-    shape.lineTo(cmToM(length), 0)
-    shape.lineTo(cmToM(length), cmToM(H))
-    shape.lineTo(0, cmToM(H))
-    shape.closePath()
-    for (const h of cut.holes) {
-      const p = new THREE.Path()
-      p.moveTo(cmToM(h.x0), cmToM(h.y0))
-      p.lineTo(cmToM(h.x1), cmToM(h.y0))
-      p.lineTo(cmToM(h.x1), cmToM(h.y1))
-      p.lineTo(cmToM(h.x0), cmToM(h.y1))
-      p.closePath()
-      shape.holes.push(p)
-    }
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: cmToM(t), bevelEnabled: false })
+    if (length - from >= 1) pieces.push([from, length])
+    const shapes = pieces.map(([p0, p1]) => {
+      const shape = new THREE.Shape()
+      shape.moveTo(cmToM(p0), 0)
+      for (const n of [...cut.notches].sort((a, b) => a.x0 - b.x0)) {
+        if (n.x1 <= p0 || n.x0 >= p1) continue
+        shape.lineTo(cmToM(n.x0), 0)
+        shape.lineTo(cmToM(n.x0), cmToM(n.top))
+        shape.lineTo(cmToM(n.x1), cmToM(n.top))
+        shape.lineTo(cmToM(n.x1), 0)
+      }
+      shape.lineTo(cmToM(p1), 0)
+      shape.lineTo(cmToM(p1), cmToM(H))
+      shape.lineTo(cmToM(p0), cmToM(H))
+      shape.closePath()
+      for (const h of cut.holes) {
+        if (h.x1 <= p0 || h.x0 >= p1) continue
+        const p = new THREE.Path()
+        p.moveTo(cmToM(h.x0), cmToM(h.y0))
+        p.lineTo(cmToM(h.x1), cmToM(h.y0))
+        p.lineTo(cmToM(h.x1), cmToM(h.y1))
+        p.lineTo(cmToM(h.x0), cmToM(h.y1))
+        p.closePath()
+        shape.holes.push(p)
+      }
+      return shape
+    })
+    const geo = new THREE.ExtrudeGeometry(shapes, { depth: cmToM(t), bevelEnabled: false })
     geo.translate(0, 0, -cmToM(t) / 2)
 
     // wall stretches that touch the floor (everything except door notches) get a baseboard
     const solids: [number, number][] = []
     let cursor = 0
-    for (const n of [...cut.notches].sort((a, b) => a.x0 - b.x0)) {
+    const open = [...cut.notches, ...cut.gaps].sort((a, b) => a.x0 - b.x0)
+    for (const n of open) {
       if (n.x0 > cursor + 1) solids.push([cursor, n.x0])
-      cursor = n.x1
+      cursor = Math.max(cursor, n.x1)
     }
     if (length > cursor + 1) solids.push([cursor, length])
 

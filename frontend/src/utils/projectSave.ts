@@ -76,12 +76,18 @@ export function flushSave(force = false): Promise<void> {
   return run
 }
 
+/** Show a stored project and mark it saved; walls the store joined while loading are written back right away. */
+function showLoaded(p: Parameters<AppState['loadProject']>[0]): void {
+  useAppStore.getState().loadProject(p)
+  markSaved()
+  if (useAppStore.getState().walls.length !== (p.scene.walls ?? []).length) void flushSave(true).catch(() => undefined)
+}
+
 /** Save the current plan, then replace it with project `id`. Returns the opened project's name. */
 export async function openProject(id: number): Promise<string> {
   await flushSave()
   const p = await api.getProject(id)
-  useAppStore.getState().loadProject(p)
-  markSaved()
+  showLoaded(p)
   rememberId(p.id)
   return p.name
 }
@@ -135,8 +141,7 @@ export async function restoreLastProject(): Promise<void> {
     try {
       const p = await api.getProject(id)
       if (!isEmptyScene(useAppStore.getState())) return // the user started working while it loaded
-      useAppStore.getState().loadProject(p)
-      markSaved()
+      showLoaded(p)
       return
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) {

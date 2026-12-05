@@ -46,6 +46,7 @@ export const FIXTURES: Record<FixtureKind, FixtureSpec> = {
   kitchen_upper: { kind: 'kitchen_upper', title: 'ארון עליון', w: 80, d: 35, h: 55 },
   wall_shelf: { kind: 'wall_shelf', title: 'מדף צף', w: 45, d: 15, h: 14 },
   kitchen_splash: { kind: 'kitchen_splash', title: 'חיפוי קרמיקה', w: 80, d: 2, h: 60 },
+  kitchen_gap: { kind: 'kitchen_gap', title: 'שיש מעל חלל פנוי', w: 60, d: 60, h: 90 },
   dryer: { kind: 'dryer', title: 'מייבש כביסה', w: 60, d: 60, h: 85 },
   boiler: { kind: 'boiler', title: 'דוד שמש / חשמל', w: 50, d: 50, h: 130 },
   ac_condenser: { kind: 'ac_condenser', title: 'יחידת מיזוג חיצונית', w: 90, d: 35, h: 70 },
@@ -1348,8 +1349,10 @@ function furnishKitchenL(r: Room, owned: OwnedFurniture): boolean {
   if (owned.fridge && fridgeP) r.add(owned.fridge, fridgeP.x, fridgeP.z, rot, true)
   const upper = FIXTURES.kitchen_upper
   const bridgeElev = Math.max((owned.fridge?.height_cm ?? 140) + 6, 150)
-  const bridgeP = localToPlan(base, fridgeSlot.u, wallV + upper.d / 2)
-  r.addMounted({ fixture: { ...upper, w: fridgeSlot.w, title: 'ארון גשר מעל המקרר' } }, bridgeP.x, bridgeP.z, rot, bridgeElev, undefined, false)
+  // the bridge over a fridge is a full-depth cabinet, front flush with the tower beside it (not a 35 cm wall cabinet
+  // the fridge would stick out under)
+  const bridgeP = localToPlan(base, fridgeSlot.u, wallV + DEPTH / 2)
+  r.addMounted({ fixture: { ...upper, w: fridgeSlot.w, d: DEPTH, title: 'ארון גשר מעל המקרר' } }, bridgeP.x, bridgeP.z, rot, bridgeElev, undefined, false)
   const tower = run.find((m) => m.kind === 'kitchen_tower')!
   if (owned.oven) {
     const oc = localToPlan(base, tower.u, DEPTH / 2 - owned.oven.depth_cm / 2 - 1)
@@ -1453,7 +1456,7 @@ function furnishGuest(r: Room): void {
 function doorZones(layout: RoomLayout, room: FurnishRoom, walls: Wall[], openings: Opening[]): Point[][] {
   const zones: Point[][] = []
   for (const o of openings) {
-    if (o.kind !== 'door') continue
+    if (o.kind === 'window') continue // doors and broken-through passages need a clear way through
     const wall = walls.find((w) => w.id === o.wallId)
     if (!wall) continue
     const d = wallDir(wall)
@@ -1505,8 +1508,8 @@ export function planFurniture(
     const ang = (Math.atan2(d.y, d.x) * 180) / Math.PI
     openingZones.push({
       poly: itemCorners({ xCm: c.x, zCm: c.y, rotationDeg: ang, widthCm: o.widthCm + 6, depthCm: wall.thicknessCm + 24 }),
-      bottom: o.kind === 'door' ? 0 : o.sillCm,
-      top: o.kind === 'door' ? o.heightCm : o.sillCm + o.heightCm,
+      bottom: o.kind === 'window' ? o.sillCm : 0,
+      top: o.kind === 'passage' ? Infinity : o.kind === 'door' ? o.heightCm : o.sillCm + o.heightCm,
     })
   }
   let entrance = findEntrance(layout, walls, openings)

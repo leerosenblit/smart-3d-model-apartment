@@ -54,3 +54,29 @@ def test_a_bed_with_a_mattress_is_not_turned_into_a_mattress():
 def test_every_pattern_names_the_categories_it_applies_to():
     for pattern, cats, builder in SPECIAL:
         assert pattern and cats and callable(builder)
+
+
+# personal pieces only a household owns: modelled for the owned product, never for a catalog look-alike
+PERSONAL = [
+    ("decor", 45, 40, 160, "מראת עמידה קשתית במסגרת מתכת שחורה עם רגל תמיכה"),
+    ("other", 42, 15, 108, "גיטרה אקוסטית שחורה בתיק נשיאה רך Fender"),
+    ("other", 38, 34, 58, "סל כביסה מתקפל מקנבס DELUXE LAUNDRY SERVICE על מעמד X שחור"),
+    ("decor", 65, 18, 18, "מדף קיר מעץ אורן טבעי עם זוויות תמיכה 65 ס״מ"),
+    ("decor", 32, 12, 38, "מדף קשת ראטן בוהו עם 4 ווים"),
+    ("storage", 41, 41, 48, "שידת לילה 2 מגירות – מסגרת אלון טבעי וחזיתות לבנות 41×41"),
+    ("bed", 123, 190, 34, "מיטת במה נמוכה לבנה מיטה וחצי 123×190 עם מזרן"),
+]
+
+
+@pytest.mark.parametrize("category,w,d,h,title", PERSONAL)
+def test_personal_piece_is_its_own_asset_at_its_real_size(category, w, d, h, title):
+    assert special_builder(title, category, owned=True) is not None
+    assert special_builder(title, category) is None  # a store product with a similar title keeps the catalog builders
+    scene = build_model(category, w, d, h, title=title, store="רכישה פרטית")
+    assert scene.bounds[0][1] == pytest.approx(0.0, abs=1e-6)
+    assert [round(float(x) * 100, 1) for x in scene.extents] == [w, h, d]
+
+
+def test_personal_pieces_each_get_a_different_builder():
+    builders = {special_builder(t, c, owned=True) for c, _w, _d, _h, t in PERSONAL}
+    assert len(builders) == len(PERSONAL)
