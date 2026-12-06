@@ -47,6 +47,7 @@ export const FIXTURES: Record<FixtureKind, FixtureSpec> = {
   wall_shelf: { kind: 'wall_shelf', title: 'מדף צף', w: 45, d: 15, h: 14 },
   kitchen_splash: { kind: 'kitchen_splash', title: 'חיפוי קרמיקה', w: 80, d: 2, h: 60 },
   kitchen_gap: { kind: 'kitchen_gap', title: 'שיש מעל חלל פנוי', w: 60, d: 60, h: 90 },
+  kitchen_oven: { kind: 'kitchen_oven', title: 'ארון לתנור בילט-אין', w: 60, d: 60, h: 90 },
   dryer: { kind: 'dryer', title: 'מייבש כביסה', w: 60, d: 60, h: 85 },
   boiler: { kind: 'boiler', title: 'דוד שמש / חשמל', w: 50, d: 50, h: 130 },
   ac_condenser: { kind: 'ac_condenser', title: 'יחידת מיזוג חיצונית', w: 90, d: 35, h: 70 },
@@ -61,6 +62,13 @@ export const FIXTURES: Record<FixtureKind, FixtureSpec> = {
   wall_band: { kind: 'wall_band', title: 'צבע קיר דו-גווני', w: 300, d: 1, h: 115 },
   balcony_curb: { kind: 'balcony_curb', title: 'מדרגת שיש במרפסת', w: 300, d: 20, h: 18 },
   balcony_floor: { kind: 'balcony_floor', title: 'ריצוף מרפסת דרומית', w: 300, d: 200, h: 3 },
+  vanity: { kind: 'vanity', title: 'ארון אמבטיה תלוי עם מראה', w: 80, d: 46, h: 85 },
+  louvre_screen: { kind: 'louvre_screen', title: 'מסתור כביסה (רפפות)', w: 190, d: 8, h: 250 },
+  glass_railing: { kind: 'glass_railing', title: 'מעקה זכוכית', w: 300, d: 8, h: 110 },
+  stone_cladding: { kind: 'stone_cladding', title: 'חיפוי אבן', w: 300, d: 3, h: 270 },
+  socket: { kind: 'socket', title: 'שקע חשמל', w: 8, d: 1.5, h: 8 },
+  switch: { kind: 'switch', title: 'מתג תאורה', w: 8, d: 1.5, h: 8 },
+  data_point: { kind: 'data_point', title: 'נקודת טלוויזיה / תקשורת', w: 8, d: 1.5, h: 8 },
 }
 
 /**
@@ -1484,10 +1492,29 @@ export function planFurniture(
   openings: Opening[],
   catalog: Catalog,
   owned: OwnedFurniture = {},
-  /** `fittings: false` leaves out what only suits one particular apartment (default: true) */
-  opts: { fittings?: boolean } = {},
+  /**
+   * `fittings: false` leaves out what only suits one particular apartment (default: true).
+   * `keep`: items that stay in the scene (the user's own pieces): nothing is placed on top of them, and when they
+   * include kitchen modules the user has fitted the kitchen by hand, so none is generated.
+   */
+  opts: { fittings?: boolean; keep?: Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'widthCm' | 'depthCm' | 'fixture'>[] } = {},
 ): Placement[] {
   const fittings = opts.fittings ?? true
+  const keep = opts.keep ?? []
+  const handKitchen = keep.some((k) => k.fixture === 'counter' || !!k.fixture?.startsWith('kitchen_'))
+  // built-ins already standing in a room (the real toilet, vanity, boiler...): that room does not get a second one
+  const handKinds = new Map<number, Set<FixtureKind>>()
+  for (const k of keep) {
+    if (!k.fixture) continue
+    const id = roomAt(layout, k.xCm, k.zCm)
+    if (id < 0) continue
+    const set = handKinds.get(id) ?? new Set<FixtureKind>()
+    set.add(k.fixture)
+    // a hand-placed wall-hung vanity stands in for the generated vanity, a shower for the tub and vice versa
+    if (k.fixture === 'vanity') set.add('sink')
+    if (k.fixture === 'shower' || k.fixture === 'bathtub') set.add('shower').add('bathtub')
+    handKinds.set(id, set)
+  }
   const out: Placement[] = []
   let variant = 0
   // exact 3D wall shapes: each wall mesh sticks out half its thickness past both ends
@@ -1498,6 +1525,8 @@ export function planFurniture(
       const h = w.thicknessCm / 2
       return wallCorners({ ...w, x1: w.x1 - d.x * h, y1: w.y1 - d.y * h, x2: w.x2 + d.x * h, y2: w.y2 + d.y * h })
     })
+    // wall sockets and switches are flat on the wall: furniture may stand in front of them
+    .concat(keep.filter((k) => k.fixture !== 'socket' && k.fixture !== 'switch' && k.fixture !== 'data_point').map((k) => itemCorners(k)))
   // where the doors and windows are, with their heights: wall-mounted things (TV, hooks) must keep clear of them
   const openingZones: WallZone[] = []
   for (const o of openings) {
@@ -1531,7 +1560,7 @@ export function planFurniture(
     if (isEntrance) furnishEntrance(room, owned, entrance!)
     switch (info.kind) {
       case 'living':
-        if (info === openPlanKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
+        if (info === openPlanKitchen && !handKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
         furnishLiving(room, catalog, variant, owned)
         break
       case 'bedroom':
@@ -1561,7 +1590,7 @@ export function planFurniture(
         else furnishWet(room, owned)
         break
       case 'kitchen':
-        if (!furnishKitchenL(room, owned)) furnishKitchen(room, owned)
+        if (!handKitchen && !furnishKitchenL(room, owned)) furnishKitchen(room, owned)
         {
           const lamp = FIXTURES.ceiling_lamp
           const c = room.repPoint()
@@ -1575,8 +1604,10 @@ export function planFurniture(
         if (!isEntrance) continue
     }
     variant++
+    const hand = handKinds.get(info.id)
     for (const p of room.placed) {
       if (!fittings && p.fixture && FITTING_KINDS.has(p.fixture.kind)) continue
+      if (p.fixture && hand?.has(p.fixture.kind)) continue
       out.push({
         product: p.product,
         fixture: p.fixture,

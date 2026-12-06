@@ -1,6 +1,6 @@
 import { api } from '../api/client'
 import { ensureModel } from '../hooks/useModelGeneration'
-import { useAppStore } from '../store/useAppStore'
+import { keptOnReplace, useAppStore } from '../store/useAppStore'
 import type { Category, Product } from '../types'
 import { planFurniture, placementsToItems } from './autoFurnish'
 import type { FurnishRoom, OwnedFurniture } from './autoFurnish'
@@ -58,7 +58,9 @@ export async function furnishApartment(opts: { replace?: boolean; quiet?: boolea
     if (found[i]) owned[k] = found[i]
   })
 
-  const planned = planFurniture(floor.layout, rooms, st.walls, st.openings, catalog, owned, { fittings: APARTMENT_FITTINGS })
+  // what stays in the scene: with `replace` only the user's own pieces (see addPlacedItems), otherwise everything
+  const keep = opts.replace ? st.placedItems.filter(keptOnReplace) : st.placedItems
+  const planned = planFurniture(floor.layout, rooms, st.walls, st.openings, catalog, owned, { fittings: APARTMENT_FITTINGS, keep })
   // fixturesOnly: the user's own furniture stays, only bathroom / kitchen fixtures and what dresses them are rebuilt
   const placements = opts.fixturesOnly ? planned.filter((p) => p.fixture || p.dressing) : planned
   if (!placements.length) {

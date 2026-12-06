@@ -97,12 +97,30 @@ export type FixtureKind =
   | 'kitchen_base' | 'kitchen_drawers' | 'kitchen_tower' | 'kitchen_sink' | 'kitchen_dishwasher' | 'kitchen_upper' | 'wall_shelf' | 'kitchen_splash'
   // the worktop left over a free space when an under-counter module is deleted (room for a dishwasher / washer of your own)
   | 'kitchen_gap'
+  // under-counter housing for a built-in oven: plinth, a 60 cm open niche, a rail under the worktop
+  | 'kitchen_oven'
   // fixed building services: tumble dryer, boiler, AC (outdoor unit, mini-split, grille, drywall soffit with linear vent), MAMAD filter unit
   | 'dryer' | 'boiler' | 'ac_condenser' | 'ac_split' | 'ac_grille' | 'soffit' | 'mamad_filter'
   // lighting and wall details: bell pendant, flush dome lamp, small downlight, video intercom, two-tone wall band, balcony marble curb, balcony floor surface
   | 'pendant' | 'ceiling_lamp' | 'downlight' | 'intercom' | 'wall_band' | 'balcony_curb' | 'balcony_floor'
+  // the developer's built-ins seen on site: wall-hung bathroom vanity with its mirror, laundry-niche louvre screen,
+  // frameless glass balcony railing on a stone curb, natural-stone wall cladding
+  | 'vanity' | 'louvre_screen' | 'glass_railing' | 'stone_cladding'
+  // electrical points on the walls: double socket, light switch, TV / data outlet
+  | 'socket' | 'switch' | 'data_point'
 
 /** Live paint job of a repaintable item (the vintage glass cabinet). `color: null` keeps the original stained oak. */
+/** Look of fitted-kitchen modules (all optional; defaults = cream worktop, short bar handles, composite sink, subway tiles). */
+export interface KitchenFinish {
+  /** worktop colour, e.g. grey quartz '#8f8c88' */
+  worktop?: string
+  /** door handles: long vertical bars, short horizontal bars, or none (push-to-open / profile) */
+  handles?: 'vertical' | 'horizontal' | 'none'
+  sink?: 'composite' | 'steel'
+  /** splashback tiles: small subway (15x7.5) or large glossy (60x30) */
+  splash?: 'subway' | 'large'
+}
+
 export interface PaintSettings {
   color: string | null
   /** paint only the carcass and doors, keep the top in natural wood */
@@ -123,6 +141,8 @@ export interface PlacedItem {
   elevationCm?: number
   /** colour for fixtures that come in several (towels, bath mat) */
   tint?: string
+  /** fitted-kitchen modules: worktop colour, handles, sink and tile style */
+  finish?: KitchenFinish
   paint?: PaintSettings
   /** ticked off the shopping list: already bought, so it no longer counts towards what is left to buy */
   purchased?: boolean
@@ -184,6 +204,8 @@ export interface SceneState {
   openings: Opening[]
   placedItems: PlacedItem[]
   roomStyles: RoomStyle[]
+  /** where north is on the plan: degrees clockwise from the plan's "up" (0 = up is north); for the sun simulation */
+  northDeg?: number
 }
 
 export interface ProjectSummary {

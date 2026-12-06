@@ -126,6 +126,14 @@ export const api = {
     request(`/api/products/${id}/generate-3d${force ? '?force=true' : ''}`, { method: 'POST' }),
   status3d: (id: number): Promise<ModelStatusInfo> => request(`/api/products/${id}/3d-status`),
 
+  // optional push of the shopping list to the user's Google Sheet (through their Apps Script web app)
+  pushSheet: (body: { url: string; token: string; sheet: string; header: string[]; rows: (string | number)[][] }): Promise<{
+    ok: boolean
+    rows: number
+    sheet_url: string | null
+    error: string | null
+  }> => request('/api/sheets/push', json('POST', body)),
+
   // projects
   listProjects: (): Promise<ProjectSummary[]> => request('/api/projects'),
   getProject: (id: number): Promise<ProjectRead> => request(`/api/projects/${id}`),

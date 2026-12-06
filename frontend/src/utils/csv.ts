@@ -60,6 +60,15 @@ export function bomToCsv(lines: BomLine[]): string {
   return [header, ...rows].map((r) => r.map(esc).join(',')).join('\r\n')
 }
 
+/** The shopping list as a table for a spreadsheet: every line, bought ones included (with a "נקנה" column). */
+export function bomToSheet(lines: BomLine[]): { header: string[]; rows: (string | number)[][] } {
+  const header = ['מוצר', 'חנות', 'קטגוריה', 'כמות', 'מחיר ליחידה (₪)', 'סכום (₪)', 'נקנה', 'רוחב (ס"מ)', 'עומק (ס"מ)', 'גובה (ס"מ)', 'קישור']
+  const rows = lines.map((l) => [
+    l.title, l.storeName, l.category, l.qty, l.unitPrice, l.subtotal, l.purchased ? 'כן' : '', l.widthCm, l.depthCm, l.heightCm, l.productUrl,
+  ])
+  return { header, rows }
+}
+
 /** Download with a UTF-8 BOM so Excel renders Hebrew correctly. */
 export function downloadCsv(filename: string, csv: string): void {
   const blob = new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' })

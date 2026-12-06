@@ -8,14 +8,16 @@ import { PaintPanel } from './PaintPanel'
 import { formatCm, formatDims, formatIls } from '../../utils/format'
 import { FLOOR_MATERIALS, swatchUrl } from '../../utils/floorMaterials'
 import { ROOM_KINDS, ROOM_KIND_ORDER } from '../../utils/roomKinds'
-import type { FixtureKind, RoomKind } from '../../types'
+import type { FixtureKind, KitchenFinish, PlacedItem, RoomKind } from '../../types'
+import { GREY_QUARTZ, isElectricPoint, isKitchenModule } from '../../utils/kitchenPieces'
+import { hiddenPoints, pointsHiddenBy } from '../../utils/electric'
 import { DECK_VARIANTS } from '../viewer3d/FixtureMeshExtra'
 import { parseRoomKey, roomAt } from '../../utils/rooms'
 
 const SIDE_LABELS = { front: 'קדמי', back: 'אחורי', left: 'שמאל', right: 'ימין' } as const
 
 /** Fitted kitchen units can be repainted: the picked colour is used for their doors and drawer fronts. */
-const TINTABLE = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_tower', 'kitchen_sink', 'kitchen_upper', 'wall_band'])
+const TINTABLE = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_tower', 'kitchen_sink', 'kitchen_upper', 'wall_band', 'vanity'])
 const DEFAULT_TINT: Partial<Record<FixtureKind, string>> = { wall_band: '#d4a24c' }
 
 function Num({
@@ -110,6 +112,10 @@ export function SelectionPanel() {
     [item, walls, items],
   )
 
+  // electrical points this piece stands in front of / the piece standing in front of this point
+  const covers = useMemo(() => (item && !isElectricPoint(item.fixture) ? pointsHiddenBy(item, items) : []), [item, items])
+  const coveredBy = useMemo(() => (item && isElectricPoint(item.fixture) ? hiddenPoints(items).get(item.id) : undefined), [item, items])
+
   const resolvedRoom = (() => {
     if (!floor || selected?.type !== 'room') return undefined
     const p = parseRoomKey(selected.id)
@@ -136,6 +142,11 @@ export function SelectionPanel() {
               <span className="text-xs font-semibold text-brand-700">{formatIls(item.priceIls)}</span>
             )}
           </div>
+          {(covers.length > 0 || coveredBy) && (
+            <div className="rounded-md bg-red-50 px-2 py-1 text-xs font-semibold text-red-700" data-testid="hides-point">
+              ⚡ {coveredBy ? `מוסתר ע"י ${coveredBy}` : `מסתיר ${covers.map((c) => c.title).join(', ')}`}
+            </div>
+          )}
           <div className="flex flex-wrap items-end gap-2">
             <button className="btn" onClick={() => st().rotateItem90(item.id)} data-testid="rotate90">
               ⟳ 90°
@@ -159,6 +170,7 @@ export function SelectionPanel() {
                 <Num label='גובה (ס"מ)' value={item.heightCm} min={1} onChange={(v) => st().updateItem(item.id, { heightCm: Math.max(1, v) }, `h:${item.id}`)} testId="fixture-height" />
               </>
             )}
+            {isKitchenModule(item.fixture) && <KitchenFinishControls item={item} />}
             <Num label='X (ס"מ)' value={item.xCm} onChange={(v) => st().updateItem(item.id, { xCm: v }, `x:${item.id}`)} />
             <Num label='Z (ס"מ)' value={item.zCm} onChange={(v) => st().updateItem(item.id, { zCm: v }, `z:${item.id}`)} />
             <Num
@@ -393,6 +405,82 @@ export function SelectionPanel() {
         </div>
       )}
     </div>
+    </div>
+  )
+}
+
+const WORKTOPS: { c: string; label: string }[] = [
+  { c: '#eee8da', label: 'קוורץ שמנת' },
+  { c: GREY_QUARTZ, label: 'קוורץ אפור' },
+  { c: '#f4f4f2', label: 'לבן' },
+  { c: '#2b2c2f', label: 'שחור' },
+  { c: '#a77b4f', label: 'עץ' },
+]
+const FRONTS: { c: string; label: string }[] = [
+  { c: '#f3f3f1', label: 'לבן' },
+  { c: '#c9c5bd', label: 'גריז׳' },
+  { c: '#8a9096', label: 'אפור' },
+  { c: '#2f3d4f', label: 'כחול כהה' },
+]
+
+/** Worktop / fronts / handles / sink / tiles of a fitted-kitchen module, with "apply to the whole kitchen". */
+function KitchenFinishControls({ item }: { item: PlacedItem }) {
+  const f = item.finish ?? {}
+  const set = (patch: KitchenFinish) => useAppStore.getState().updateItem(item.id, { finish: { ...f, ...patch } })
+  const swatch = (c: string, label: string, on: boolean, onClick: () => void) => (
+    <button
+      key={c}
+      title={label}
+      onClick={onClick}
+      className={`h-6 w-6 rounded-full border ${on ? 'ring-2 ring-brand-500 ring-offset-1' : 'border-slate-300'}`}
+      style={{ background: c }}
+    />
+  )
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-3 pt-1 text-xs" data-testid="kitchen-finish">
+      <span className="flex items-center gap-1">
+        משטח {WORKTOPS.map((w) => swatch(w.c, w.label, (f.worktop ?? '#eee8da') === w.c, () => set({ worktop: w.c })))}
+      </span>
+      <span className="flex items-center gap-1">
+        חזיתות{' '}
+        {FRONTS.map((w) =>
+          swatch(w.c, w.label, (item.tint ?? '#f3f3f1') === w.c, () => useAppStore.getState().updateItem(item.id, { tint: w.c })),
+        )}
+      </span>
+      <label className="flex items-center gap-1">
+        ידיות
+        <select className="field !w-auto !py-0.5" value={f.handles ?? 'horizontal'} onChange={(e) => set({ handles: e.target.value as KitchenFinish['handles'] })}>
+          <option value="horizontal">פס קצר אופקי</option>
+          <option value="vertical">פס ארוך אנכי</option>
+          <option value="none">ללא (לחיצה)</option>
+        </select>
+      </label>
+      {item.fixture === 'kitchen_sink' && (
+        <label className="flex items-center gap-1">
+          כיור
+          <select className="field !w-auto !py-0.5" value={f.sink ?? 'composite'} onChange={(e) => set({ sink: e.target.value as KitchenFinish['sink'] })}>
+            <option value="composite">גרניט שמנת</option>
+            <option value="steel">נירוסטה</option>
+          </select>
+        </label>
+      )}
+      {item.fixture === 'kitchen_splash' && (
+        <label className="flex items-center gap-1">
+          אריחים
+          <select className="field !w-auto !py-0.5" value={f.splash ?? 'subway'} onChange={(e) => set({ splash: e.target.value as KitchenFinish['splash'] })}>
+            <option value="subway">סאבוויי 15×7.5</option>
+            <option value="large">גדולים 60×30</option>
+          </select>
+        </label>
+      )}
+      <button
+        className="btn !py-0.5 text-xs"
+        title="אותו משטח, ידיות, אריחים וצבע חזיתות לכל יחידות המטבח"
+        onClick={() => useAppStore.getState().setKitchenFinish({ worktop: f.worktop, handles: f.handles, splash: f.splash, sink: f.sink }, item.tint)}
+        data-testid="apply-kitchen-finish"
+      >
+        החל על כל המטבח
+      </button>
     </div>
   )
 }

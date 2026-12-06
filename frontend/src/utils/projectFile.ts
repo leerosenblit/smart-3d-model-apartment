@@ -57,6 +57,7 @@ export function parseProjectFile(data: unknown): ProjectBody & { floorplan_image
       openings: openings as unknown as SceneState['openings'],
       placedItems: (Array.isArray(scene.placedItems) ? scene.placedItems : []) as SceneState['placedItems'],
       roomStyles: (Array.isArray(scene.roomStyles) ? scene.roomStyles : []) as SceneState['roomStyles'],
+      northDeg: num(scene.northDeg) ? scene.northDeg : 0,
     },
   }
 }

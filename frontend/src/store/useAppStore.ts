@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type {
   DetectedWall,
   FixtureKind,
+  KitchenFinish,
   ModelState,
   Opening,
   OpeningKind,
@@ -17,7 +18,7 @@ import type {
 import { uid } from '../utils/format'
 import { fitIntoKitchenGap } from '../utils/kitchenGap'
 import { joinStraightWalls, wallDir, wallLength } from '../utils/geometry'
-import { fixtureItem } from '../utils/kitchenPieces'
+import { fixtureItem, isKitchenModule } from '../utils/kitchenPieces'
 
 export const DEFAULT_CEILING_CM = 270
 export const DEFAULT_WALL_THICKNESS_CM = 15
@@ -31,7 +32,7 @@ export const OPENING_DEFAULTS: Record<OpeningKind, { widthCm: number; heightCm: 
 }
 
 /** Under-counter kitchen modules carry their own slice of worktop: deleting one leaves that slice in place. */
-const WORKTOP_MODULES = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_sink', 'kitchen_dishwasher'])
+const WORKTOP_MODULES = new Set<FixtureKind>(['kitchen_base', 'kitchen_drawers', 'kitchen_sink', 'kitchen_dishwasher', 'kitchen_oven'])
 
 /** The worktop slices left behind when these items are deleted. */
 function keptWorktops(items: PlacedItem[], ids: Set<string>): PlacedItem[] {
@@ -66,21 +67,34 @@ export interface CatalogFilters {
   color: string
 }
 
-const emptyScene = (): SceneState => ({
+const emptyScene = (): SceneState & { northDeg: number } => ({
   ceilingHeightCm: DEFAULT_CEILING_CM,
   walls: [],
   openings: [],
   placedItems: [],
   roomStyles: [],
+  northDeg: 0,
 })
 
-const sceneOf = (s: AppState): SceneState => ({
+const sceneOf = (s: AppState): SceneState & { northDeg: number } => ({
   ceilingHeightCm: s.ceilingHeightCm,
   walls: s.walls,
   openings: s.openings,
   placedItems: s.placedItems,
   roomStyles: s.roomStyles,
+  northDeg: s.northDeg,
 })
+
+export interface SunSettings {
+  on: boolean
+  date: string
+  hour: number
+}
+
+function todayIso(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 export type SaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 
@@ -106,6 +120,10 @@ export interface AppState {
   openings: Opening[]
   placedItems: PlacedItem[]
   roomStyles: RoomStyle[]
+  /** plan orientation: north is this many degrees clockwise from the plan's up */
+  northDeg: number
+  /** sun simulation in the 3D view (view state, not saved): on/off, local date (YYYY-MM-DD) and clock hour */
+  sun: SunSettings
 
   // ui
   selected: Selection
@@ -175,6 +193,8 @@ export interface AppState {
   redo: () => void
 
   setCeilingHeight: (cm: number) => void
+  setNorthDeg: (deg: number) => void
+  setSun: (patch: Partial<SunSettings>) => void
   addWalls: (walls: Omit<Wall, 'id'>[]) => string[]
   updateWall: (id: string, patch: Partial<Omit<Wall, 'id'>>, key?: string) => void
   removeWall: (id: string) => void
@@ -196,9 +216,11 @@ export interface AppState {
   setItemRotationLive: (id: string, deg: number) => void
   updateItem: (
     id: string,
-    patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint' | 'widthCm' | 'depthCm' | 'heightCm'>>,
+    patch: Partial<Pick<PlacedItem, 'xCm' | 'zCm' | 'rotationDeg' | 'paint' | 'elevationCm' | 'tint' | 'widthCm' | 'depthCm' | 'heightCm' | 'finish'>>,
     key?: string,
   ) => void
+  /** Give every fitted-kitchen module the same finish (worktop, handles, sink, tiles) and front colour, in one undo step. */
+  setKitchenFinish: (finish: KitchenFinish, tint?: string) => void
   /** Add a preview-only fixture (e.g. a kitchen module) chosen by the user, and select it. */
   addFixture: (kind: FixtureKind, xCm: number, zCm: number, elevationCm?: number) => string
   /** Mark every placed copy of the given products as bought (or not yet) in one undo step. */
@@ -228,6 +250,12 @@ export interface AppState {
   dismissToast: (id: string) => void
 }
 
+/**
+ * Items that survive re-furnishing with `replace`: the user's own products, and fixtures the user placed by hand
+ * (marked `auto: false`, e.g. kitchen modules from the 🍳 menu). Fixtures without the flag predate it and are rebuilt.
+ */
+export const keptOnReplace = (i: PlacedItem): boolean => !i.auto && (!i.fixture || i.auto === false)
+
 export const useAppStore = create<AppState>((set, get) => ({
   projectId: null,
   projectName: 'פרויקט חדש',
@@ -242,6 +270,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   scaleEstimated: false,
 
   ...emptyScene(),
+  sun: { on: false, date: todayIso(), hour: 10 },
 
   selected: null, selectedItemIds: [],
   tool: 'select',
@@ -302,7 +331,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   addPlacedItems: (items, replace = false) => {
     get().pushHistory()
     // "replace" swaps out what the app placed itself (and the fixtures) but never the user's own hand-picked items
-    set((s) => ({ placedItems: replace ? [...s.placedItems.filter((i) => !i.auto && !i.fixture), ...items] : [...s.placedItems, ...items], selected: null, selectedItemIds: [] }))
+    set((s) => ({ placedItems: replace ? [...s.placedItems.filter(keptOnReplace), ...items] : [...s.placedItems, ...items], selected: null, selectedItemIds: [] }))
   },
   upsertRoomStyle: (index, style, key) => {
     get().pushHistory(key ?? 'roomstyle')
@@ -358,6 +387,11 @@ export const useAppStore = create<AppState>((set, get) => ({
     })
   },
 
+  setNorthDeg: (deg) => {
+    get().pushHistory('north')
+    set({ northDeg: ((Math.round(deg) % 360) + 360) % 360 })
+  },
+  setSun: (patch) => set((s) => ({ sun: { ...s.sun, ...patch } })),
   setCeilingHeight: (cm) => {
     get().pushHistory('ceiling')
     set({ ceilingHeightCm: Math.max(150, Math.min(600, cm || DEFAULT_CEILING_CM)) })
@@ -538,6 +572,14 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({
       placedItems: s.placedItems.map((i) => (i.id === id ? { ...i, rotationDeg: ((deg % 360) + 360) % 360 } : i)),
     })),
+  setKitchenFinish: (finish, tint) => {
+    get().pushHistory()
+    set((s) => ({
+      placedItems: s.placedItems.map((i) =>
+        isKitchenModule(i.fixture) ? { ...i, finish: { ...i.finish, ...finish }, ...(tint ? { tint } : {}) } : i,
+      ),
+    }))
+  },
   addFixture: (kind, xCm, zCm, elevationCm = 0) => {
     get().pushHistory()
     const item = fixtureItem(kind, xCm, zCm, elevationCm)
@@ -657,6 +699,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       pixelsPerCm: p.pixels_per_cm,
       scaleEstimated: false,
       ceilingHeightCm: p.scene.ceilingHeightCm ?? DEFAULT_CEILING_CM,
+      northDeg: p.scene.northDeg ?? 0,
       walls,
       openings,
       placedItems: p.scene.placedItems ?? [],

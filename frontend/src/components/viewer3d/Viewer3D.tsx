@@ -26,6 +26,8 @@ import { ItemMesh } from './ItemMesh'
 import { WallMesh } from './WallMesh'
 import { clientToFloorCm, drag3d, dropBridge, walkState } from './floor'
 import { WalkController } from './WalkController'
+import { SunPanel } from './SunPanel'
+import { israelLocalToUtc, sunDirection, sunPosition } from '../../utils/sun'
 
 const GRID_STEP = 5
 
@@ -38,7 +40,79 @@ function DevCameraHandle() {
   return null
 }
 
+/** Sunlight for the sun simulation: a directional light from the real sun position, aimed at the middle of the flat. */
+function SunLight() {
+  const sun = useAppStore((s) => s.sun)
+  const north = useAppStore((s) => s.northDeg)
+  const walls = useAppStore((s) => s.walls)
+  const items = useAppStore((s) => s.placedItems)
+  const b = sceneBounds({ walls, placedItems: items })
+  const cx = cmToM((b.minX + b.maxX) / 2)
+  const cz = cmToM((b.minY + b.maxY) / 2)
+  const target = useMemo(() => new THREE.Object3D(), [])
+  const { azimuth, elevation } = sunPosition(israelLocalToUtc(sun.date, sun.hour))
+  const up = elevation > 0
+  const [dx, dy, dz] = sunDirection(azimuth, Math.max(elevation, 0.5), north)
+  const s = Math.sin((Math.max(elevation, 0) * Math.PI) / 180)
+  // low sun: warmer and weaker; night: only a dim sky
+  const color = new THREE.Color('#ffd9a0').lerp(new THREE.Color('#fffaf0'), Math.min(1, s * 2.2))
+  return (
+    <>
+      <primitive object={target} position={[cx, 0, cz]} />
+      <hemisphereLight args={[up ? '#e3eeff' : '#45506b', '#d6cdbd', up ? 0.5 + 0.2 * s : 0.15]} />
+      <ambientLight intensity={up ? 0.2 : 0.08} />
+      {up && (
+        <directionalLight
+          target={target}
+          position={[cx + dx * 30, dy * 30, cz + dz * 30]}
+          intensity={1.3 + 2.6 * Math.min(1, s * 1.6)}
+          color={color}
+          castShadow
+          shadow-mapSize={[4096, 4096]}
+          shadow-camera-left={-16}
+          shadow-camera-right={16}
+          shadow-camera-top={16}
+          shadow-camera-bottom={-16}
+          shadow-camera-near={1}
+          shadow-camera-far={80}
+          shadow-bias={-0.0003}
+          shadow-normalBias={0.02}
+        />
+      )}
+    </>
+  )
+}
+
+/** Shadow-only roof for the sun simulation: sunlight reaches the floor only through windows and doors. */
+function SunRoof() {
+  const walls = useAppStore((s) => s.walls)
+  const items = useAppStore((s) => s.placedItems)
+  const ceiling = useAppStore((s) => s.ceilingHeightCm)
+  const b = sceneBounds({ walls, placedItems: items })
+  return (
+    <mesh
+      position={[cmToM((b.minX + b.maxX) / 2), cmToM(ceiling) + 0.02, cmToM((b.minY + b.maxY) / 2)]}
+      rotation-x={Math.PI / 2}
+      castShadow
+    >
+      <planeGeometry args={[cmToM(b.maxX - b.minX) + 0.6, cmToM(b.maxY - b.minY) + 0.6]} />
+      <meshBasicMaterial colorWrite={false} depthWrite={false} side={THREE.DoubleSide} shadowSide={THREE.DoubleSide} />
+    </mesh>
+  )
+}
+
 function Lights() {
+  const sunOn = useAppStore((s) => s.sun.on)
+  if (sunOn)
+    return (
+      <>
+        <SunLight />
+        <Environment resolution={128} environmentIntensity={0.6}>
+          <Lightformer form="rect" intensity={1.2} position={[0, 6, -6]} scale={[14, 6, 1]} />
+          <Lightformer form="ring" intensity={0.8} position={[0, 8, 0]} scale={6} rotation-x={Math.PI / 2} />
+        </Environment>
+      </>
+    )
   return (
     <>
       <hemisphereLight args={['#ffffff', '#d9d3c7', 0.55]} />
@@ -362,6 +436,8 @@ export function Viewer3D() {
   const walls = useAppStore((s) => s.walls)
   const openings = useAppStore((s) => s.openings)
   const items = useAppStore((s) => s.placedItems)
+  const sunOn = useAppStore((s) => s.sun.on)
+  const setSun = useAppStore((s) => s.setSun)
   const floorForWalk = useFloor()
   const railingPolys = useMemo(
     () =>
@@ -434,6 +510,7 @@ export function Viewer3D() {
         <RoomFloor onWalkAt={startWalk} />
         {!walk && <FloorplanDecal />}
         {walk && <Ceiling />}
+        {sunOn && <SunRoof />}
         <SceneContents />
         <ContactShadows position={[0, 0.004, 0]} opacity={0.35} scale={40} blur={2.2} far={3} resolution={1024} />
         <DragController />
@@ -478,7 +555,20 @@ export function Viewer3D() {
           ⬒ מבט מלמעלה
         </button>
         </>)}
+        <button
+          className={`btn ${sunOn ? 'btn-active' : '!bg-white/90'}`}
+          onClick={() => setSun({ on: !sunOn })}
+          title="סימולציית שמש: איך האור נכנס לדירה בכל שעה ועונה"
+          data-testid="sun-toggle"
+        >
+          ☀ שמש
+        </button>
       </div>
+      {sunOn && (
+        <div className="absolute start-2 top-12 z-10">
+          <SunPanel />
+        </div>
+      )}
       {walk && !locked && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-slate-900/25" data-testid="walk-hint">
           <div className="rounded-xl bg-white/95 px-6 py-4 text-center shadow-xl">

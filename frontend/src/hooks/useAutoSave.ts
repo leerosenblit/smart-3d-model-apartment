@@ -11,7 +11,7 @@ export function useAutoSave() {
     void restoreLastProject()
     let timer: ReturnType<typeof setTimeout> | undefined
     const tracked = (s: ReturnType<typeof useAppStore.getState>) =>
-      [s.projectName, s.floorplanUrl, s.pixelsPerCm, s.ceilingHeightCm, s.walls, s.openings, s.placedItems, s.roomStyles] as const
+      [s.projectName, s.floorplanUrl, s.pixelsPerCm, s.ceilingHeightCm, s.walls, s.openings, s.placedItems, s.roomStyles, s.northDeg] as const
     // a failed autosave (server restarting, brief outage) is retried every few seconds until it goes through
     const saveAndRetry = () => {
       void flushSave()
